@@ -1,25 +1,43 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { TablaBoletosComponent } from './TablaBoletosComponent';
 import { MarcoPublico } from './MarcoPublico';
+import { money } from '../admin/utils';
+
+const API = "http://localhost:3600/api";
+
+// Tipos de pasaje que se pueden vender ahora (los activos, en el orden que
+// definió el administrador). Devuelve la lista, o null si no se pudo obtener.
+const obtenerTipos = async () => {
+    try {
+        const respuesta = await fetch(`${API}/pasajes`);
+        const data = await respuesta.json();
+        if (!respuesta.ok || !data || !Array.isArray(data.tipos)) return null;
+        return data.tipos.filter((tipo) => tipo && tipo._id && tipo.nombre && Number.isFinite(Number(tipo.precio)));
+    } catch (error) {
+        console.error("Error obteniendo los tipos de pasaje:", error);
+        return null;
+    }
+};
 
 // Cada bus tiene su propio dispositivo: el backend necesita saber en qué bus se
 // vende el pasaje para usar su POS y repartir las ganancias con su chofer.
-const crearPasaje = async (endpoint, patente) => {
+// Solo se envía el tipo elegido: el precio lo pone el backend.
+const crearPasaje = async (tipoPasajeId, patente) => {
     try {
-        const respuesta = await fetch(`http://localhost:3600/api/${endpoint}`, {
+        const respuesta = await fetch(`${API}/pasaje`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({ patente })
+            body: JSON.stringify({ patente, tipoPasajeId })
         });
         const data = await respuesta.json();
         console.log("Respuesta:", data);
-        return data;
+        return { codigo: respuesta.status, data };
     } catch (error) {
         console.error("Error:", error);
-        return null;
+        return { codigo: null, data: null };
     }
 };
 
@@ -29,7 +47,11 @@ export const SeleccionPasajeComponent = () => {
     const [params] = useSearchParams();
     const patente = params.get("bus");
 
-    // Endpoint que se está generando ahora (null = ninguno): mientras tanto los botones
+    // null = cargando, [] = no hay tipos configurados; error = no se pudieron obtener
+    const [tipos, setTipos] = useState(null);
+    const [errorTipos, setErrorTipos] = useState(false);
+
+    // Tipo que se está generando ahora (null = ninguno): mientras tanto los botones
     // quedan bloqueados, para que un doble toque no cree dos órdenes.
     const [generando, setGenerando] = useState(null);
     const [aviso, setAviso] = useState(null);
@@ -43,22 +65,40 @@ export const SeleccionPasajeComponent = () => {
 
     useEffect(() => () => clearTimeout(temporizador.current), []);
 
-    const irAQR = async (endpoint, titulo) => {
+    const cargarTipos = useCallback(async () => {
+        setErrorTipos(false);
+        setTipos(null);
+        const lista = await obtenerTipos();
+        if (lista === null) {
+            setErrorTipos(true);
+        } else {
+            setTipos(lista);
+        }
+    }, []);
+
+    // La configuración se lee al abrir la pantalla (o al recargarla)
+    useEffect(() => {
+        if (patente) cargarTipos();
+    }, [patente, cargarTipos]);
+
+    const irAQR = async (tipo) => {
         if (generando) return;
 
-        setGenerando(endpoint);
-        const data = await crearPasaje(endpoint, patente);
+        setGenerando(tipo._id);
+        const { codigo, data } = await crearPasaje(tipo._id, patente);
         setGenerando(null);
 
         if (!data || !data.type_response) {
             mostrarAviso((data && data.mensaje) || "No se pudo generar el QR, intenta nuevamente", "error");
+            // El tipo se desactivó o ya no existe: se vuelve a leer la lista
+            if (codigo === 404 || codigo === 409) cargarTipos();
             return;
         }
 
         // La página del QR consulta el backend por su cuenta (polling a
         // /api/orden-actual), así que si ya está abierta en otra ventana o
         // dispositivo se va a actualizar sola: aquí solo se avisa que ya salió.
-        mostrarAviso(`${titulo} generado: el QR ya está en la pantalla del bus`);
+        mostrarAviso(`${tipo.nombre} generado: el QR ya está en la pantalla del bus`);
     };
 
     if (!patente) {
@@ -72,6 +112,37 @@ export const SeleccionPasajeComponent = () => {
         );
     }
 
+    let contenido;
+    if (errorTipos) {
+        contenido = (
+            <div className="pub-estado" role="alert">
+                <p className="pub-nota">No se pudieron cargar los tipos de pasaje. Revisa la conexión e intenta de nuevo.</p>
+                <button className="btn" onClick={cargarTipos}>Reintentar</button>
+            </div>
+        );
+    } else if (tipos === null) {
+        contenido = <p className="pub-nota" role="status">Cargando tipos de pasaje…</p>;
+    } else if (tipos.length === 0) {
+        contenido = (
+            <div className="pub-estado">
+                <p className="pub-nota">No hay tipos de pasaje configurados.</p>
+                <p className="pub-nota">Pide al administrador que active al menos uno en el panel.</p>
+            </div>
+        );
+    } else {
+        contenido = (
+            <div className="pub-tiles">
+                {tipos.map((tipo) => (
+                    <button key={tipo._id} className="btn pub-tile" disabled={generando !== null}
+                        aria-busy={generando === tipo._id} onClick={() => irAQR(tipo)}>
+                        <span className="pub-tile-nombre">{tipo.nombre}</span>
+                        <span className="pub-tile-precio">{generando === tipo._id ? "Generando…" : money(Number(tipo.precio))}</span>
+                    </button>
+                ))}
+            </div>
+        );
+    }
+
     return (
         <MarcoPublico subtitulo="Dispositivo del bus" patente={patente} aviso={aviso}>
             <section className="card">
@@ -79,16 +150,7 @@ export const SeleccionPasajeComponent = () => {
                     <h1 className="pub-h1">Generar pasaje</h1>
                     <small>El QR aparece en la pantalla del bus</small>
                 </div>
-                <div className="pub-tiles">
-                    <button className="btn pub-tile" disabled={generando !== null} aria-busy={generando === "pasaje-escolar"}
-                        onClick={() => irAQR("pasaje-escolar", "Pasaje Escolar")}>
-                        {generando === "pasaje-escolar" ? "Generando…" : "Crear Pasaje Escolar"}
-                    </button>
-                    <button className="btn pub-tile" disabled={generando !== null} aria-busy={generando === "pasaje-adulto"}
-                        onClick={() => irAQR("pasaje-adulto", "Pasaje Adulto")}>
-                        {generando === "pasaje-adulto" ? "Generando…" : "Crear Pasaje Adulto"}
-                    </button>
-                </div>
+                {contenido}
             </section>
 
             <TablaBoletosComponent />
