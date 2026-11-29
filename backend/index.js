@@ -101,6 +101,10 @@ app.use("/api", rutas_tipo_pasaje);
 const rutas_sesion = require("./rutas/sesion");
 app.use("/api", rutas_sesion);
 
+// Nómina de pagos a choferes (con sesión)
+const rutas_liquidacion = require("./rutas/liquidacion");
+app.use("/api", rutas_liquidacion);
+
 if (!process.env.ADMIN_CLAVE_HASH || !process.env.ADMIN_SESION_SECRETO) {
     console.warn("⚠️  Falta ADMIN_CLAVE_HASH o ADMIN_SESION_SECRETO en el .env: el panel de administración no va a funcionar (npm run crear-clave-admin).");
 }

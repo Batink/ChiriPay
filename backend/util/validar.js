@@ -428,7 +428,37 @@ const validarOrdenTipos = (parametros = {}) => {
     return { ids };
 }
 
+// ---------------------------------------------------------------------------
+// LIQUIDACIONES (nómina de pagos a choferes)
+// ---------------------------------------------------------------------------
+
+// Cuerpo de POST /liquidaciones (y su vista previa): { hasta } con la fecha de
+// corte, en ISO ("2026-11-30T23:59:59.999-03:00") o milisegundos. No puede
+// ser futura: se liquida lo que ya se cobró.
+const validarLiquidacion = (parametros = {}, ahora = Date.now()) => {
+    const valor = parametros.hasta;
+    const texto = typeof valor === "string" ? valor.trim() : (typeof valor === "number" ? String(valor) : "");
+    const ms = /^\d{12,}$/.test(texto) ? Number(texto) : Date.parse(texto);
+
+    if (!texto || Number.isNaN(ms)) {
+        throw new Error("hasta debe ser una fecha válida (formato ISO o milisegundos)");
+    }
+    // Margen de un día por las zonas horarias (el panel manda el fin del día elegido)
+    if (ms > ahora + 24 * 60 * 60 * 1000) {
+        throw new Error("La fecha de corte no puede ser futura");
+    }
+    return { hasta: ms };
+}
+
+const validarIdLiquidacion = (id) => {
+    if (!validator.isMongoId(String(id ?? ""))) {
+        throw new Error("El ID de la liquidación tiene un formato incorrecto");
+    }
+}
+
 module.exports = {
+    validarLiquidacion,
+    validarIdLiquidacion,
     validarTipoPasaje,
     validarIdTipoPasaje,
     validarOrdenTipos,
