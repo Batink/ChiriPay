@@ -1,6 +1,6 @@
 # ChiriPay — Contexto del Proyecto
 
-> Estado al 28-nov-2026. Describe lo que hay **en el código** (fases 1 a 5), no solo lo planeado.
+> Estado al 29-nov-2026. Describe lo que hay **en el código** (fases 1 a 5), no solo lo planeado.
 > Donde algo está pendiente o no se pudo verificar, se dice explícitamente.
 
 ## Resumen
@@ -23,7 +23,7 @@ El bus se identifica por su **patente en la URL**. Cada bus activo del panel (Aj
 - **Arquitectura:** cliente-servidor, API REST, monolito modular; backend en patrón MVC (`modelos/`, `controladores/`, `rutas/`).
 - **Backend:** Node.js, Express 5, prefijo `/api`, CORS abierto, JSON y urlencoded, `validator.js`, `dotenv`.
 - **Base de datos:** MongoDB con Mongoose 9.
-- **Pagos:** Mercado Pago por **API REST** (Orders API para el QR dinámico y POS por bus), con `fetch`. El paquete `mercadopago` figura en `package.json` pero **no se usa**.
+- **Pagos:** Mercado Pago por **API REST** (Orders API para el QR dinámico y POS por bus), con `fetch`. Los paquetes `mercadopago`, `multer` y `emvqr-parser` figuran en `backend/package.json` pero **no se usan**.
 - **Frontend:** React 19 (hooks), React Router DOM 7, Context API (solo en el panel), CSS propio. Creado con Create React App (`react-scripts` 5).
 - **Dev:** `nodemon` (`npm start` en `backend/`) y `ngrok` para recibir los webhooks. No hay pruebas automatizadas en el repositorio (ver *Pruebas*).
 
@@ -36,6 +36,9 @@ backend/
   controladores/           bus, chofer, asignacion, pago, reparto, boleto
   rutas/                   bus, chofer, pago, reparto, boleto
   util/                    validar.js (validaciones), asignaciones.js, reparto.js
+frontend/public/
+  index.html               título "ChiriPay" e ícono chiri.svg (ya no hay favicon.ico)
+  chiri.svg, logo192/512   ícono de la pestaña y del manifest
 frontend/src/
   my_routes/Rutas.js       /, /qr, /admin/*
   components/              pantallas públicas: SeleccionPasaje (Conductor), QR (Pasajero),
@@ -180,10 +183,11 @@ La pantalla `/qr` pasa a "Pago recibido" y el boleto aparece en el panel con su 
 4. **URLs fijas a `localhost:3600`:** en las tres pantallas públicas y en el reenvío interno de `/webhook` (ignora `PORT`).
 5. **`/api/pagos` devuelve los pagos de todos los buses**, y la tabla del Conductor los muestra sin filtrar por bus.
 6. **`node-fetch`** lo importa `controladores/pago.js` pero no está declarado en `package.json` (llega como dependencia transitiva; no verificado).
-7. **Código muerto:** `controladores/sucursal.js`, `controladores/pago_old.js`, `rutas/pago_old.js`, `PrimerasPruebas.js` y las rutas de ejemplo `/` y `/probando`. Están sin montar o sin uso real.
+7. **Código muerto:** `backend/controladores/pagotest.js` (nada lo importa), `backend/PrimerasPruebas.js`, las rutas de ejemplo `/` y `/probando` de `index.js`, `frontend/src/components/PruebaComponent.js` (ninguna ruta lo carga) y `frontend/src/contexto/QRContexto.js` (solo lo usa `PruebaComponent`). También las dependencias `mercadopago`, `multer` y `emvqr-parser` del backend.
 8. **`App.css` centra todo el texto de la app:** en el panel las celdas de las tablas quedan centradas bajo encabezados alineados a la izquierda. No es lo que define `admin.css`.
 9. **Escala del dashboard:** `GET /boletos` elimina duplicados en memoria; para decenas de miles de pagos conviene una agregación en Mongo con índice.
 10. **Índices nuevos y consultas** no se verificaron contra una instancia real de MongoDB ni contra Mercado Pago.
+11. **Tipo MIME del ícono:** `index.html` declara `type="image/svg"`; el correcto es `image/svg+xml` (los navegadores habituales lo muestran igual).
 
 ## Pruebas
 - Durante el desarrollo se usaron scripts externos al repositorio (Mongo y Mercado Pago simulados, DOM simulado y capturas con Chromium). **No forman parte del repo.**
