@@ -30,9 +30,18 @@ const OrdenSchema = new Schema({
         min: 0,
         max: 100
     },
+    // Tipo de pasaje vendido (null en las órdenes de antes de existir los tipos
+    // configurables). El nombre y el precio de esa venta quedan en titulo y
+    // monto: si después se edita o desactiva el tipo, esta orden no cambia.
+    tipoPasajeId: {
+        type: Schema.Types.ObjectId,
+        ref: "TipoPasaje",
+        default: null
+    },
     titulo: {
         type: String
     },
+    // Precio cobrado, en pesos, como texto (así se envía a Mercado Pago)
     monto: {
         type: String
     },
