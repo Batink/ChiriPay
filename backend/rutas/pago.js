@@ -1,9 +1,13 @@
 const express = require("express");
 const router = express.Router();
+const { requiereAdmin } = require("../util/sesionAdmin");
 const PagoControlador = require("../controladores/pago");
  
-router.get("/ver-pos", PagoControlador.verMiPOS);
-router.get("/pagos", PagoControlador.listarPagos);
+router.get("/ver-pos", requiereAdmin, PagoControlador.verMiPOS);
+router.get("/pagos", requiereAdmin, PagoControlador.listarPagos);
+
+// Públicas: las usan los dispositivos y pantallas de cada bus (sin sesión)
+router.get("/pagos-bus", PagoControlador.listarPagosBus);
 router.get("/pago-estado/:referencia", PagoControlador.consultarEstadoPago);
 router.get("/orden-actual", PagoControlador.obtenerOrdenActual);
  

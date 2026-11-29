@@ -44,6 +44,46 @@ const listarPagos = async (req, res) => {
     }
 };
  
+// GET /pagos-bus?patente=AB1234 : pagos recientes de UN bus, para la tabla de
+// su dispositivo. Es pública (el dispositivo no inicia sesión), por eso solo
+// entrega lo que muestra la tabla: fecha, id de la orden, estado y monto.
+// Los pagos "sin atribuir" (anteriores a guardar el bus en cada venta) no salen.
+const PAGOS_BUS_MAXIMO = 20;
+
+const listarPagosBus = async (req, res) => {
+    try {
+        const { bus, codigo, mensaje } = await resolverBus(req.query && req.query.patente);
+        if (!bus) {
+            return res.status(codigo).json({ status: "error", mensaje });
+        }
+
+        const pagos = await Pago.find({ busId: bus._id }, "date_created data.id data.status data.total_paid_amount")
+            .sort({ date_created: -1 })
+            .limit(PAGOS_BUS_MAXIMO)
+            .lean();
+
+        return res.status(200).json({
+            status: "éxito",
+            pagos: pagos.map((pago) => ({
+                _id: pago._id,
+                date_created: pago.date_created,
+                data: {
+                    id: pago.data && pago.data.id,
+                    status: pago.data && pago.data.status,
+                    total_paid_amount: pago.data && pago.data.total_paid_amount
+                }
+            }))
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            status: "error",
+            mensaje: "Error al listar los pagos del bus",
+            error: error.message
+        });
+    }
+};
+
 const verMiPOS = async (req, res) => {
     try {
         const respuesta = await fetch(`https://api.mercadopago.com/pos/${POS_ID}`, {
@@ -340,6 +380,7 @@ module.exports = {
     pasajeAdulto,
     registrarPago,
     listarPagos,
+    listarPagosBus,
     consultarEstadoPago,
     obtenerOrdenActual
 };

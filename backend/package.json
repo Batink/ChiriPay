@@ -6,7 +6,8 @@
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
     "start": "nodemon index.js",
-    "simular-pago": "node scripts/simularPago.js"
+    "simular-pago": "node scripts/simularPago.js",
+    "crear-clave-admin": "node scripts/crearClaveAdmin.js"
   },
   "author": "",
   "license": "ISC",
