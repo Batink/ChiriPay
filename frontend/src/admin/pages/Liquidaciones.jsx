@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAdmin } from '../context/AdminContext';
-import { downloadFile, fmtDate, money, num, pad, payoutToCsv } from '../utils';
+import { downloadFile, fmtDate, money, num, pad, payoutCode, payoutFileName, payoutToCsv } from '../utils';
 
 // Nómina de pagos a choferes. El dueño elige una fecha de corte, revisa la vista previa, genera la
 // liquidación y descarga el CSV para cargarlo en su banco. El dinero se mueve en el banco, no aquí:
@@ -110,9 +110,7 @@ export default function Liquidaciones() {
   const download = async (payout) => {
     const detail = payout.items ? payout : await loadPayout(payout.id);
     if (!detail) return;
-    const day = new Date(detail.to);
-    const name = `nomina_choferes_${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}.csv`;
-    downloadFile(name, payoutToCsv(detail, banks, accountTypes));
+    downloadFile(payoutFileName(detail), payoutToCsv(detail, banks, accountTypes));
   };
 
   const generate = () =>
@@ -170,6 +168,7 @@ export default function Liquidaciones() {
 
       <section className="card liq">
         <h2>Liquidaciones</h2>
+        <small>El código va en el nombre del archivo y en la glosa de cada pago: si lo ves dos veces en la cartola del banco, se pagó dos veces.</small>
         {payouts === null ? (
           <p className="muted">Cargando…</p>
         ) : payouts.length === 0 ? (
@@ -179,6 +178,7 @@ export default function Liquidaciones() {
             <table>
               <thead>
                 <tr>
+                  <th>Código</th>
                   <th>Generada</th>
                   <th>Hasta</th>
                   <th>Estado</th>
@@ -190,6 +190,7 @@ export default function Liquidaciones() {
               <tbody>
                 {payouts.map((p) => (
                   <tr key={p.id}>
+                    <td><code>{payoutCode(p.id)}</code></td>
                     <td>{p.createdAt ? fmtDate(p.createdAt) : '—'}</td>
                     <td>{fmtDate(p.to)}</td>
                     <td>

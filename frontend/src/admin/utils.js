@@ -68,6 +68,17 @@ export function ticketsToCsv(tickets, drivers, types) {
    enteros, sin puntos. Si una celda empieza con = + - @ se antepone un apóstrofo, para que Excel no la
    ejecute como fórmula. Ojo: si se abre y se guarda en Excel, los números de cuenta con ceros a la
    izquierda pueden perderlos; para el banco conviene subir el archivo tal como se descargó. */
+/** Código corto de una liquidación (ej: "L-3F2A9C"): va en el nombre del archivo, en la glosa de cada pago y en la
+    lista del panel, para reconocer en la cartola del banco si un mismo archivo se pagó dos veces. */
+export const payoutCode = (id) => (id == null ? '' : `L-${String(id).slice(-6).toUpperCase()}`);
+
+/** Nombre del archivo de la nómina: nomina_choferes_L-3F2A9C_2026-11-29.csv */
+export function payoutFileName(payout) {
+  const day = new Date(payout.to);
+  const date = `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+  return `nomina_choferes_${payoutCode(payout.id)}_${date}.csv`;
+}
+
 export const PAYOUT_CSV_HEADER = ['RUT', 'Nombre', 'Banco', 'Tipo de cuenta', 'Número de cuenta', 'Monto', 'Correo', 'Glosa'];
 
 const safeCell = (v) => {
@@ -76,7 +87,7 @@ const safeCell = (v) => {
 };
 
 export function payoutToCsv(payout, banks = {}, accountTypes = {}) {
-  const gloss = `Pago ChiriPay hasta ${fmtDate(payout.to)}`;
+  const gloss = `Pago ChiriPay ${payoutCode(payout.id)} hasta ${fmtDate(payout.to)}`;
   const lines = (payout.items ?? []).map((i) =>
     [
       safeCell(i.rut),

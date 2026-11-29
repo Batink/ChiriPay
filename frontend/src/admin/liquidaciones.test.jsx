@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { payoutToCsv, PAYOUT_CSV_HEADER } from './utils';
+import { payoutToCsv, payoutCode, payoutFileName, PAYOUT_CSV_HEADER } from './utils';
 import * as api from './services/api';
 import Liquidaciones from './pages/Liquidaciones';
 import ChoferesCard from './components/settings/ChoferesCard';
@@ -21,11 +21,17 @@ const TO = new Date('2026-11-28T23:59:59').getTime();
 // ---------------------------------------------------------------------------
 
 test('CSV de la nómina: plantilla genérica separada por punto y coma', () => {
-  const csv = payoutToCsv({ to: TO, items: [ITEM] }, BANKS, TYPES);
+  const csv = payoutToCsv({ id: '6b0c7fb8c9c21df867e15df5', to: TO, items: [ITEM] }, BANKS, TYPES);
   expect(csv.startsWith('﻿')).toBe(true); // Excel respeta las tildes
   const [header, row] = csv.slice(1).split('\r\n');
   expect(header).toBe(PAYOUT_CSV_HEADER.join(';'));
-  expect(row).toBe('"12345678-5";"Ana Pérez";"BancoEstado";"Cuenta vista / Cuenta RUT";"00123456";500;"ana@correo.cl";"Pago ChiriPay hasta 28/11/2026"');
+  expect(row).toBe('"12345678-5";"Ana Pérez";"BancoEstado";"Cuenta vista / Cuenta RUT";"00123456";500;"ana@correo.cl";"Pago ChiriPay L-E15DF5 hasta 28/11/2026"');
+});
+
+test('código de la liquidación en el nombre del archivo', () => {
+  expect(payoutCode('6b0c7fb8c9c21df867e15df5')).toBe('L-E15DF5');
+  expect(payoutCode(null)).toBe('');
+  expect(payoutFileName({ id: '6b0c7fb8c9c21df867e15df5', to: TO })).toBe('nomina_choferes_L-E15DF5_2026-11-28.csv');
 });
 
 test('CSV: una celda que parece fórmula no se ejecuta en Excel', () => {
@@ -115,6 +121,7 @@ test('una generada se puede marcar pagada o anular (con confirmación); una paga
   ]);
 
   expect(await screen.findAllByRole('button', { name: 'CSV' })).toHaveLength(2);
+  expect(screen.getByText('L-L1')).toBeInTheDocument(); // código de la liquidación en la lista
   expect(screen.getAllByRole('button', { name: 'Marcar pagada' })).toHaveLength(1);
   expect(screen.getAllByRole('button', { name: 'Anular' })).toHaveLength(1);
 
