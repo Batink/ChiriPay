@@ -89,12 +89,41 @@ export function AdminProvider({ children }) {
     toastMsg,
     notify,
 
-    saveTypes: (types) =>
+    // Tipos de pasaje: config.types viene en el orden de la pantalla del conductor (incluye los desactivados).
+    addType: (payload) =>
       run(async () => {
-        const saved = await api.saveTypes(types);
-        setConfig((c) => ({ ...c, types: saved }));
-        return saved;
-      }, 'Tarifas guardadas'),
+        const type = await api.createType(payload);
+        setConfig((c) => ({ ...c, types: [...c.types, type] })); // el backend lo deja al final
+        return type;
+      }, 'Tipo de pasaje creado'),
+
+    editType: (id, payload) =>
+      run(async () => {
+        const type = await api.updateType(id, payload);
+        setConfig((c) => ({ ...c, types: c.types.map((t) => (t.id === id ? type : t)) }));
+        return type;
+      }, 'Tipo de pasaje actualizado'),
+
+    toggleType: (id, active) =>
+      run(async () => {
+        const type = await api.updateType(id, { active });
+        setConfig((c) => ({ ...c, types: c.types.map((t) => (t.id === id ? type : t)) }));
+        return type;
+      }, active ? 'Tipo de pasaje activado' : 'Tipo de pasaje desactivado'),
+
+    // Sube (-1) o baja (+1) un puesto. Se envía la lista completa en el orden nuevo.
+    moveType: async (id, step) => {
+      const ids = config.types.map((t) => t.id);
+      const from = ids.indexOf(id);
+      const to = from + step;
+      if (from < 0 || to < 0 || to >= ids.length) return null; // ya está en el extremo
+      [ids[from], ids[to]] = [ids[to], ids[from]];
+      return run(async () => {
+        const types = await api.reorderTypes(ids);
+        setConfig((c) => ({ ...c, types }));
+        return types;
+      }, 'Orden guardado');
+    },
 
     saveDriverPct: (pct) =>
       run(async () => {
