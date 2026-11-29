@@ -91,6 +91,18 @@
 /* Tipos de pasaje: ↑/↓ en los extremos y botones mientras se guarda */
 .cp-admin .tarifas .btn:disabled{opacity:.45;cursor:not-allowed}
 
+/* ---------- Pagos a choferes (liquidaciones) ---------- */
+.cp-admin .st.warn{background:transparent;border:1px solid var(--ys);color:var(--yt)}
+.cp-admin .liq{text-align:left}
+.cp-admin .liq .fm{align-items:center}
+.cp-admin .liq label{font-weight:600}
+.cp-admin .liq tfoot td{border-bottom:0;padding-top:10px}
+.cp-admin .liq td.acc{display:flex;gap:6px;justify-content:flex-end}
+.cp-admin .liq .btn:disabled{opacity:.45;cursor:not-allowed}
+.cp-admin .liq-prev{margin-top:16px}
+.cp-admin .pend{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--s2);font-size:13.5px}
+.cp-admin .pend ul{margin:6px 0 0;padding-left:18px}
+
 /* ---------- Inicio de sesión ---------- */
 .cp-admin .login{width:min(100%,380px);margin:12vh auto 0;text-align:left}
 .cp-admin .login .brand{margin-bottom:16px}

@@ -6,6 +6,7 @@ import Layout from './components/Layout';
 import Resumen from './pages/Resumen';
 import Boletos from './pages/Boletos';
 import Ajustes from './pages/Ajustes';
+import Liquidaciones from './pages/Liquidaciones';
 import Login from './pages/Login';
 import { leerToken, borrarSesion, EVENTO_SESION_EXPIRADA } from './services/sesion';
 import './styles/admin.css';
@@ -46,6 +47,7 @@ export default function AdminApp() {
         <Route element={<Layout />}>
           <Route index element={<Resumen />} />
           <Route path="boletos" element={<Boletos />} />
+          <Route path="liquidaciones" element={<Liquidaciones />} />
           <Route path="ajustes" element={<Ajustes />} />
           <Route path="*" element={<Navigate to={ADMIN_BASE} replace />} />
         </Route>

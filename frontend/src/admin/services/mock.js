@@ -18,7 +18,12 @@ const db = {
     { id: 3, name: 'Adulto Mayor', price: 1000, active: true, order: 3 },
   ],
   drivers: ['Juan Pérez', 'María Soto', 'Luis Rojas', 'Ana Vera', 'Pedro Díaz', 'Sofía Mella'].map(
-    (name, i) => ({ id: i + 1, name, rut: '', email: '', account: '', active: i !== 4, removed: false })
+    (name, i) => ({
+      id: i + 1, name, rut: '', email: '', account: '',
+      // El último no tiene datos bancarios (queda pendiente en la nómina)
+      bank: i < 5 ? 'bancoestado' : '', accountType: i < 5 ? 'vista' : '', accountNumber: i < 5 ? String(10000000 + i) : '',
+      active: i !== 4, removed: false,
+    })
   ),
   buses: ['BXRT 11', 'BXRT 12', 'BXRT 13', 'BXRT 14', 'BXRT 15', 'BXRT 16'].map((plate, i) => ({
     id: i + 1,
@@ -114,17 +119,17 @@ export function saveDriverPct(pct) {
 }
 
 /** POST /choferes */
-export function createDriver({ name, rut, email, account }) {
-  const driver = { id: nextId++, name, rut, email, account, active: true, removed: false };
+export function createDriver({ name, rut, email, account, bank, accountType, accountNumber }) {
+  const driver = { id: nextId++, name, rut, email, account: account || '', bank, accountType, accountNumber, active: true, removed: false };
   db.drivers.push(driver);
   return latency(structuredClone(driver));
 }
 
 /** PUT /choferes/:id: solo cambia los campos que vengan definidos; removed:false reactiva (y deja activo). */
-export function updateDriver(id, { name, rut, email, account, active, removed }) {
+export function updateDriver(id, { name, rut, email, account, bank, accountType, accountNumber, active, removed }) {
   const driver = db.drivers.find((d) => d.id === id);
   const reactivating = driver.removed && removed === false;
-  const patch = { name, rut, email, account, active };
+  const patch = { name, rut, email, account, bank, accountType, accountNumber, active };
   for (const [key, value] of Object.entries(patch)) if (value !== undefined) driver[key] = value;
   if (reactivating) {
     driver.removed = false;
@@ -184,4 +189,65 @@ export function unassignDriver(busId) {
   const bus = db.buses.find((b) => b.id === busId);
   bus.driverId = null;
   return latency(structuredClone(bus));
+}
+/* ---------- Liquidaciones (nómina de pagos a choferes) ----------
+   Versión simple del backend: liquida la parte del chofer de los boletos hasta la fecha de corte que no estén
+   en otra liquidación (no simula reembolsos). Los choferes sin datos bancarios quedan pendientes. */
+const BANKS = {
+  bancoestado: 'BancoEstado', 'banco-de-chile': 'Banco de Chile', santander: 'Banco Santander', bci: 'Banco BCI',
+  'mercado-pago': 'Mercado Pago', tenpo: 'Tenpo',
+};
+const ACCOUNT_TYPES = { corriente: 'Cuenta corriente', vista: 'Cuenta vista / Cuenta RUT', ahorro: 'Cuenta de ahorro' };
+export const getBanks = () => latency({ banks: { ...BANKS }, accountTypes: { ...ACCOUNT_TYPES } }); // GET /bancos
+
+db.payouts = [];
+const liquidated = new Set(); // ids de boletos en liquidaciones no anuladas
+
+function computePayout(to) {
+  const byDriver = new Map();
+  for (const t of db.tickets) {
+    if (t.ts > to || !t.driverId || liquidated.has(t.id)) continue;
+    if (!byDriver.has(t.driverId)) byDriver.set(t.driverId, []);
+    byDriver.get(t.driverId).push(t);
+  }
+  const items = [];
+  const pending = [];
+  for (const [driverId, tickets] of byDriver) {
+    const d = db.drivers.find((x) => x.id === driverId);
+    const amount = tickets.reduce((s, t) => s + t.driverAmount, 0);
+    if (!d.bank || !d.accountType || !d.accountNumber) {
+      pending.push({ driverId, name: d.name, amount, reason: 'Faltan sus datos bancarios' });
+      continue;
+    }
+    items.push({
+      driverId, name: d.name, rut: d.rut, email: d.email, bank: d.bank, accountType: d.accountType,
+      accountNumber: d.accountNumber, tickets: tickets.length, sold: tickets.reduce((s, t) => s + t.amount, 0),
+      earned: amount, adjustments: 0, amount, ticketIds: tickets.map((t) => t.id),
+    });
+  }
+  const total = items.reduce((s, i) => s + i.amount, 0);
+  return { id: null, to, status: 'vista previa', total, tickets: items.reduce((s, i) => s + i.tickets, 0), createdAt: null, paidAt: null, items, pending };
+}
+
+export const previewPayout = (to) => latency(structuredClone(computePayout(to)));
+export function createPayout(to) {
+  const payout = computePayout(to);
+  if (payout.items.length === 0) return Promise.reject(Object.assign(new Error('No hay boletos pendientes de pago hasta esa fecha'), { fromServer: true }));
+  payout.items.forEach((i) => i.ticketIds.forEach((id) => liquidated.add(id)));
+  Object.assign(payout, { id: nextId++, status: 'generada', createdAt: Date.now() });
+  db.payouts.unshift(payout);
+  return latency(structuredClone(payout));
+}
+export const getPayouts = () => latency(db.payouts.map(({ items, pending, ...p }) => structuredClone(p)));
+export const getPayout = (id) => latency(structuredClone(db.payouts.find((p) => p.id === id)));
+export function markPayoutPaid(id) {
+  const p = db.payouts.find((x) => x.id === id);
+  Object.assign(p, { status: 'pagada', paidAt: Date.now() });
+  return latency(structuredClone(p));
+}
+export function cancelPayout(id) {
+  const p = db.payouts.find((x) => x.id === id);
+  p.status = 'anulada';
+  p.items.forEach((i) => i.ticketIds.forEach((t) => liquidated.delete(t)));
+  return latency(structuredClone(p));
 }

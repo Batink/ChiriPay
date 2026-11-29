@@ -62,6 +62,36 @@ export function ticketsToCsv(tickets, drivers, types) {
   return '\ufeff' + [header.join(','), ...lines].join('\n');
 }
 
+/* ---------- Nómina de pagos a choferes ----------
+   Plantilla genérica (todavía no está atada a un banco en particular): una fila por chofer.
+   Separador ";" porque es el que Excel usa con la configuración regional de Chile. El monto va en pesos
+   enteros, sin puntos. Si una celda empieza con = + - @ se antepone un apóstrofo, para que Excel no la
+   ejecute como fórmula. Ojo: si se abre y se guarda en Excel, los números de cuenta con ceros a la
+   izquierda pueden perderlos; para el banco conviene subir el archivo tal como se descargó. */
+export const PAYOUT_CSV_HEADER = ['RUT', 'Nombre', 'Banco', 'Tipo de cuenta', 'Número de cuenta', 'Monto', 'Correo', 'Glosa'];
+
+const safeCell = (v) => {
+  const text = String(v ?? '');
+  return cell(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text);
+};
+
+export function payoutToCsv(payout, banks = {}, accountTypes = {}) {
+  const gloss = `Pago ChiriPay hasta ${fmtDate(payout.to)}`;
+  const lines = (payout.items ?? []).map((i) =>
+    [
+      safeCell(i.rut),
+      safeCell(i.name),
+      safeCell(banks[i.bank] ?? i.bank),
+      safeCell(accountTypes[i.accountType] ?? i.accountType),
+      safeCell(i.accountNumber),
+      Math.round(i.amount),
+      safeCell(i.email),
+      safeCell(gloss),
+    ].join(';')
+  );
+  return '﻿' + [PAYOUT_CSV_HEADER.join(';'), ...lines].join('\r\n');
+}
+
 export function downloadFile(filename, content, mime = 'text/csv;charset=utf-8') {
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const a = document.createElement('a');
