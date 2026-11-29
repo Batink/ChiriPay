@@ -4,7 +4,7 @@ import { ADMIN_BASE } from '../config';
 import Filters from './Filters';
 
 export default function Layout() {
-  const { theme, toggleTheme, ready, error, toastMsg } = useAdmin();
+  const { theme, toggleTheme, ready, error, toastMsg, logout } = useAdmin();
   const { pathname } = useLocation();
   const showFilters = ready && !pathname.startsWith(`${ADMIN_BASE}/ajustes`);
 
@@ -23,6 +23,7 @@ export default function Layout() {
         <button className="btn o" onClick={toggleTheme}>
           {theme === 'dark' ? 'Modo claro' : 'Modo oscuro'}
         </button>
+        {logout && <button className="btn o" onClick={logout}>Cerrar sesión</button>}
       </header>
 
       {showFilters && <Filters />}

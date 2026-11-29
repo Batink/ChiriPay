@@ -32,13 +32,15 @@ El bus se identifica por su **patente en la URL**. Cada bus activo del panel (Aj
 backend/
   index.js                 arranque, CORS, /webhook y montaje de rutas bajo /api
   scripts/simularPago.js   envía un webhook firmado (npm run simular-pago)
+  scripts/crearClaveAdmin.js  genera la contraseña del panel para el .env (npm run crear-clave-admin)
   basedatos/conexion.js    conexión a Mongo (MONGO_URI o 127.0.0.1/TestMPChiripay)
   modelos/                 Bus, Chofer, Asignacion, Orden, OrdenActual, Pago, Reparto
-  controladores/           bus, chofer, asignacion, pago, reparto, boleto, tipoPasaje, webhook
-  rutas/                   bus, chofer, pago, reparto, boleto, tipoPasaje
+  controladores/           bus, chofer, asignacion, pago, reparto, boleto, tipoPasaje, webhook, sesion
+  rutas/                   bus, chofer, pago, reparto, boleto, tipoPasaje, sesion
   util/                    validar.js (validaciones), asignaciones.js, reparto.js,
                            tiposPasaje.js (tipos por defecto al arrancar),
-                           firmaWebhook.js (firma de Mercado Pago)
+                           firmaWebhook.js (firma de Mercado Pago),
+                           sesionAdmin.js (contraseña, token de sesión y requiereAdmin)
   test/                    pruebas con node:test (npm test)
 frontend/public/
   index.html               título "ChiriPay" e ícono chiri.svg (ya no hay favicon.ico)
@@ -67,10 +69,13 @@ frontend/src/
 **Tipos de pasaje:** se administran en el panel (Ajustes) y se guardan en `tipos_pasaje`. **No se borran**: se desactivan, porque las órdenes antiguas los referencian. Al arrancar, el backend crea "Pasaje Escolar" ($500, `PE`) y "Pasaje Adulto" ($1.500, `PA`) si faltan (ver *Inicialización de tipos de pasaje*).
 
 ## API REST (`/api`)
-Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }`. Códigos: 400 validación, 404 no existe, 409 conflicto, 500 error interno.
+Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }`. Códigos: 400 validación, 401 sin sesión, 404 no existe, 409 conflicto, 429 demasiados intentos, 500 error interno, 503 falta configuración.
+
+**Sesión:** las rutas del panel llevan `requiereAdmin` y piden `Authorization: Bearer <token>` (401 sin sesión válida, 503 si falta la configuración). **Públicas** (las usan los dispositivos del bus): `GET /pasajes`, `POST /pasaje`, `POST /pasaje-escolar`, `POST /pasaje-adulto`, `GET /orden-actual`, `GET /pago-estado/:referencia`, `GET /pagos-bus`, `POST /sesion` y `POST /webhook` (firmado). Todo lo demás pide sesión.
 
 | Recurso | Endpoints |
 |---|---|
+| Sesión | `POST /sesion {clave}` → `{token, expira}` (8 horas; 5 intentos fallidos por IP en 15 minutos → 429) · `GET /sesion` (confirma la sesión) |
 | Buses | `POST /buses` · `GET /buses` · `GET/PUT/DELETE /buses/:id` (DELETE = baja lógica; `PUT {activo:true}` reactiva) |
 | Vinculación | `PUT /buses/:id/chofer {choferId}` (reemplaza al anterior) · `DELETE /buses/:id/chofer` · `GET /buses/:id/asignaciones` |
 | Choferes | `POST /choferes` · `GET /choferes` · `GET/PUT/DELETE /choferes/:id` (DELETE = baja lógica + desvincula sus buses; `PUT {baja:false}` reactiva) |
@@ -79,7 +84,7 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 | Tipos de pasaje (panel) | `GET /tipos-pasaje` (todos) · `POST /tipos-pasaje {nombre, precio}` (queda activo y al final) · `PUT /tipos-pasaje/:id {nombre?, precio?, activo?}` · `PUT /tipos-pasaje/orden {ids}` (todos los IDs, en el orden nuevo). Sin DELETE |
 | Tipos de pasaje (conductor) | `GET /pasajes` — solo activos, en orden, con `_id`, `nombre` y `precio` |
 | Ventas | `POST /pasaje {patente, tipoPasajeId}` · `POST /pasaje-escolar` y `POST /pasaje-adulto` (body `{patente}`; alias de los tipos `PE` y `PA`) · `GET /orden-actual?patente=` · `GET /pago-estado/:referencia` |
-| Pagos (crudo) | `GET /pagos` (todas las notificaciones, de todos los buses) |
+| Pagos (crudo) | `GET /pagos` (todas las notificaciones, de todos los buses; con sesión) · `GET /pagos-bus?patente=` (público: los últimos 20 pagos de ese bus, solo fecha, id, estado y monto; para la tabla del dispositivo) |
 | Otros | `POST /webhook` (en la raíz; **solo con firma válida de Mercado Pago**, si no 401) · `GET /ver-pos` (diagnóstico del POS) |
 
 ## Flujos principales
@@ -92,7 +97,7 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 - **Sistema de diseño = el del panel** (`admin/styles/admin.css`): tipografía Bricolage Grotesque, neutros cálidos, amarillo de marca `#ffd60a`, tarjetas, botones, píldoras y tablas. Todo bajo `.cp-admin`; las pantallas públicas usan `cp-admin cp-public` y comparten los tokens.
 - **Tema:** claro/oscuro con `data-theme`, guardado en `localStorage` con la clave `cp-theme` (oscuro por defecto), compartido entre el panel y las pantallas públicas.
 - **QR:** siempre negro sobre blanco con zona de silencio, en cualquier tema.
-- **Panel:** Resumen, Boletos (filtros por fecha, bus y chofer; exportar CSV en el cliente) y Ajustes (tipos de pasaje, división de ingresos, choferes y buses). **Sin autenticación.**
+- **Panel:** Resumen, Boletos (filtros por fecha, bus y chofer; exportar CSV en el cliente) y Ajustes (tipos de pasaje, división de ingresos, choferes y buses). **Pide contraseña** (un solo administrador): sin sesión muestra la pantalla de inicio; el token se guarda en `localStorage` (`cp-sesion`) hasta que vence; si el backend responde 401 vuelve al inicio con aviso; botón "Cerrar sesión" en la cabecera.
 - **Conductor:** un botón por tipo de pasaje activo (nombre y precio), con estados de carga, lista vacía ("No hay tipos de pasaje configurados") y error con Reintentar.
 
 ## Reglas de Negocio y Seguridad
@@ -102,7 +107,7 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 | La división conductor/empresa suma 100 % y usa la configuración vigente | **Cumple.** Empresa = monto − parte del chofer; el porcentaje se fija al crear el QR, así que cambiarlo solo afecta ventas futuras |
 | Rechazar webhooks con firma inválida (401) sin alterar órdenes | **Cumple.** `/webhook` verifica `x-signature` (HMAC-SHA256 con `MP_WEBHOOK_SECRET`) y responde 401 sin guardar nada; sin la clave configurada rechaza todo. Ya no existe `/api/guardar-pago`. A un aviso válido se le responde 200 aunque falle el guardado (queda en la consola). No se revisa la antigüedad de `ts` |
 | Fallos de red: alertas claras y respaldo sin perder trazabilidad | **Parcial.** Hay mensajes de error en pantalla; no hay cola ni reintentos |
-| Datos personales de choferes (RUT, correo, cuenta MP) | Se almacenan en claro; el panel no tiene autenticación |
+| Datos personales de choferes (RUT, correo, cuenta MP) | Se almacenan en claro en Mongo; la API solo los entrega con sesión de administrador |
 
 **Reglas implementadas**
 - Baja lógica en buses y choferes (el historial se conserva; patente, `external_id` y RUT quedan reservados). Reactivar no devuelve las asignaciones.
@@ -128,11 +133,14 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 - Reparto automático guardado en cada venta (`monto_chofer` / `monto_empresa`).
 - Dashboard con filtros resueltos en el servidor (`/boletos`), pagos antiguos "sin atribuir" y exportación CSV.
 - Pantallas del Conductor y del Pasajero con el diseño del panel, en tema claro y oscuro y en móvil.
+- Webhook de Mercado Pago con firma verificada.
+- Inicio de sesión del panel (un administrador) y rutas de administración protegidas.
 
 **Pendiente**
-- Autenticación del panel admin.
+- Identificar a cada dispositivo de bus (hoy sus rutas son públicas: cualquiera con la URL puede generar QR en un bus).
 - Resiliencia de red (reintentos/cola) y trazabilidad ante cortes.
 - Más pruebas automatizadas: hoy cubren tipos de pasaje, venta, boletos y sus pantallas; faltan buses, choferes y asignaciones.
+- Varios administradores o roles (hoy hay una sola contraseña).
 - Transferencias a los choferes (la cuenta de Mercado Pago ya se guarda; falta el proceso).
 
 **Fuera de esta entrega:** lectura NFC (TNE/TAM), kiosco en Raspberry Pi, despliegue público.
@@ -143,7 +151,9 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 backend/   npm install && npm start      # nodemon, puerto 3600 (PORT)
 frontend/  npm install && npm start      # puerto 3000
 ```
-Abrir `http://localhost:3000/admin`, registrar un bus y usar los enlaces "Dispositivo" y "Pantalla QR" de su fila.
+La primera vez, generar la contraseña del panel: en `backend/`, `npm run crear-clave-admin`, pegar las dos líneas que muestra en `backend/.env` y reiniciar el backend.
+
+Abrir `http://localhost:3000/admin`, iniciar sesión, registrar un bus y usar los enlaces "Dispositivo" y "Pantalla QR" de su fila.
 
 **Inicialización de tipos de pasaje**
 - Es automática: cada vez que arranca el backend y logra conectarse a Mongo, `util/tiposPasaje.js` crea los tipos por defecto que falten ("Pasaje Escolar" $500 `PE`, "Pasaje Adulto" $1.500 `PA`). No hay que ejecutar nada.
@@ -159,6 +169,8 @@ Abrir `http://localhost:3000/admin`, registrar un bus y usar los enlaces "Dispos
 | `MP_ACCESS_TOKEN` | Obligatoria para crear buses (POS) y generar QR |
 | `MP_STORE_ID` o `MP_EXTERNAL_STORE_ID` | Obligatoria para crear buses (la sucursal donde se crean los POS) |
 | `MP_POS_ID` | Solo para `GET /ver-pos` |
+| `ADMIN_CLAVE_HASH` | Obligatoria para el panel: hash scrypt de la contraseña (`npm run crear-clave-admin`; nunca la contraseña en texto plano). Sin ella el panel responde 503 |
+| `ADMIN_SESION_SECRETO` | Obligatoria para el panel: clave aleatoria que firma las sesiones (la genera el mismo comando). Cambiarla cierra todas las sesiones |
 | `MP_WEBHOOK_SECRET` | Obligatoria para registrar pagos: clave secreta de webhooks (panel de Mercado Pago → Tus integraciones → tu aplicación → Webhooks). Sin ella `/webhook` rechaza todo con 401 y se avisa al arrancar |
 
 Frontend: `REACT_APP_API_URL` (opcional, solo lo usa el panel; por defecto `http://localhost:3600/api`). Las pantallas públicas tienen `http://localhost:3600/api` escrito en el código.
@@ -191,11 +203,11 @@ La pantalla `/qr` pasa a "Pago recibido" y el boleto aparece en el panel con su 
 - Formato de respuesta: algunas respuestas de `controladores/pago.js` no siguen la convención (`listarPagos` responde `status: "Pagos obtenidos"`, los errores 500 de venta responden solo `{mensaje}` y un fallo de Mercado Pago responde 200 con su cuerpo). Se mantienen por compatibilidad.
 
 ## Riesgos conocidos
-1. **Backend expuesto por ngrok, sin autenticación.** Si el túnel apunta al puerto del backend (lo habitual), todo `/api/*` es accesible desde internet con CORS abierto: crear o dar de baja buses y choferes, cambiar la división de ingresos o los precios y tipos de pasaje, leer los boletos y los datos de los choferes (RUT, correo, cuenta), y generar QR en cualquier bus. La firma del webhook ya está validada (no se pueden registrar pagos falsos); falta la autenticación del panel. No dejar el túnel abierto cuando no se necesita. Resolver antes de transferir dinero a choferes.
+1. **Backend expuesto por ngrok.** El túnel publica todo `/api/*`, con CORS abierto. Ya están protegidos el webhook (firma) y el panel (contraseña, con límite de intentos), pero las rutas de los dispositivos siguen públicas: cualquiera con la URL puede generar QR en cualquier bus o ver los pagos recientes de un bus (`/pagos-bus`). Por el túnel todas las peticiones llegan desde 127.0.0.1, así que el límite de intentos de inicio de sesión es común para todos los que entran por internet. No dejar el túnel abierto cuando no se necesita.
 2. **La URL de ngrok cambia** al reiniciar el túnel si no hay un dominio fijo: hay que actualizarla en Mercado Pago o los pagos dejan de actualizarse.
 3. **Token de Mercado Pago comentado en `backend/PrimerasPruebas.js`** (queda en el historial de git): conviene revocarlo y generar uno nuevo.
 4. **URLs fijas a `localhost:3600`:** en las tres pantallas públicas (ignoran `REACT_APP_API_URL`).
-5. **`/api/pagos` devuelve los pagos de todos los buses**, y la tabla del Conductor los muestra sin filtrar por bus.
+5. **Sesión en `localStorage`:** el token del panel queda en el navegador hasta que vence (8 horas) o se cierra la sesión; un script malicioso en la página podría leerlo. No se puede revocar una sesión puntual: cambiar `ADMIN_SESION_SECRETO` cierra todas.
 6. **`node-fetch`** lo importa `controladores/pago.js` pero no está declarado en `package.json` (llega como dependencia transitiva; no verificado).
 7. **Código muerto:** `backend/controladores/pagotest.js` (nada lo importa), `backend/PrimerasPruebas.js`, las rutas de ejemplo `/` y `/probando` de `index.js`, `frontend/src/components/PruebaComponent.js` (ninguna ruta lo carga) y `frontend/src/contexto/QRContexto.js` (solo lo usa `PruebaComponent`). También las dependencias `mercadopago`, `multer` y `emvqr-parser` del backend.
 8. **`App.css` centra todo el texto de la app:** en el panel las celdas de las tablas quedan centradas bajo encabezados alineados a la izquierda. No es lo que define `admin.css`.
@@ -204,6 +216,6 @@ La pantalla `/qr` pasa a "Pago recibido" y el boleto aparece en el panel con su 
 11. **Tipo MIME del ícono:** `index.html` declara `type="image/svg"`; el correcto es `image/svg+xml` (los navegadores habituales lo muestran igual).
 
 ## Pruebas
-- `backend`: `npm test` ejecuta `node --test` sobre `test/*.test.js` (sin dependencias nuevas): validaciones, API de tipos de pasaje, inicialización, venta (Mercado Pago y modelos simulados; `node-fetch` se reemplaza en `require.cache`) y `/boletos`.
-- `frontend`: `CI=true npx react-scripts test --watchAll=false` ejecuta las pruebas de `SeleccionPasajeComponent`, `TarifasCard` y `services/api.js`. Jest 27 (react-scripts 5) **no resuelve `react-router-dom` 7** (campo `exports`): las pruebas simulan `useSearchParams`. Por eso `App.test.js` (el de ejemplo de CRA, desactualizado) falla al cargar.
+- `backend`: `npm test` ejecuta `node --test` sobre `test/*.test.js` (sin dependencias nuevas): validaciones, API de tipos de pasaje, sesión y rutas protegidas, firma del webhook, inicialización, venta (Mercado Pago y modelos simulados; `node-fetch` se reemplaza en `require.cache`) y `/boletos`.
+- `frontend`: `CI=true npx react-scripts test --watchAll=false` ejecuta las pruebas de `SeleccionPasajeComponent`, `TarifasCard`, `AdminApp` (inicio y cierre de sesión), `services/api.js` y `services/sesion.js`. Jest 27 (react-scripts 5) **no resuelve `react-router-dom` 7** (campo `exports`): las pruebas lo simulan. Por eso `App.test.js` (el de ejemplo de CRA, desactualizado) falla al cargar.
 - Pendiente: pruebas de integración con Mongo en memoria y de las demás pantallas.

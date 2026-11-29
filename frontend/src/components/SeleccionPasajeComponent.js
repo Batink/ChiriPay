@@ -153,7 +153,7 @@ export const SeleccionPasajeComponent = () => {
                 {contenido}
             </section>
 
-            <TablaBoletosComponent />
+            <TablaBoletosComponent patente={patente} />
         </MarcoPublico>
     );
 };

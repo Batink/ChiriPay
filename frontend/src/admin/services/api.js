@@ -4,6 +4,9 @@
  * El backend ya tiene boletos (GET /api/boletos, con filtros), tipos de pasaje, choferes, buses (con su chofer
  * asignado) y el reparto. mock.js queda para trabajar sin backend (flags LIVE en false).
  *
+ * Sesión: las rutas del panel piden iniciar sesión (POST /api/sesion). El token va en cada petición; si el
+ * backend responde 401 se borra y el panel vuelve a la pantalla de inicio de sesión (ver sesion.js).
+ *
  * URL del backend: variable REACT_APP_API_URL (archivo .env en frontend/, reinicia `npm start` al cambiarla).
  * Si no existe, usa http://localhost:3600/api. Tu backend ya tiene cors() abierto, no hace falta proxy.
  *
@@ -14,6 +17,7 @@
  *   boleto   { id, ts, busId, driverId, typeId, amount, driverAmount, companyAmount }
  */
 import * as mock from './mock.js';
+import { leerToken, guardarSesion, sesionExpirada } from './sesion.js';
 
 let ENV;
 try {
@@ -28,11 +32,18 @@ const LIVE = { tickets: true, types: true, drivers: true, buses: true, split: tr
 
 /* ---------- Utilidades HTTP ---------- */
 async function http(method, path, body) {
+  const headers = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  const token = leerToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
+  // Sesión vencida o rechazada: vuelve a la pantalla de inicio de sesión (sin token es una contraseña incorrecta)
+  if (res.status === 401 && token) sesionExpirada();
   if (!res.ok) {
     // El backend explica el problema en "mensaje" (ej: patente duplicada): se conserva para mostrarlo.
     let detail = '';
@@ -81,6 +92,14 @@ const toBus = (d) => ({
   driverId: d.choferId ?? null,
   active: d.activo !== false, // activo:false = bus dado de baja
 });
+
+/* ---------- Sesión ---------- */
+/** POST /api/sesion con { clave }. Guarda la sesión; si la contraseña es incorrecta lanza el error del backend. */
+export async function login(password) {
+  const { token, expira } = await http('POST', '/sesion', { clave: password });
+  guardarSesion(token, expira);
+  return true;
+}
 
 /* ---------- Configuración ---------- */
 export async function getTypes() {

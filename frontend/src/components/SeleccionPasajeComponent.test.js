@@ -25,7 +25,7 @@ const TIPOS = [
 const simularBackend = ({ pasajes, venta } = {}) => {
   global.fetch = jest.fn((url) => {
     if (url.endsWith('/api/pasajes')) return pasajes ? pasajes() : respuesta({ status: 'éxito', tipos: TIPOS });
-    if (url.endsWith('/api/pagos')) return respuesta({ pagos: [] });
+    if (url.includes('/api/pagos-bus?patente=AB1234')) return respuesta({ pagos: [] });
     if (url.endsWith('/api/pasaje')) return venta ? venta() : respuesta({ id: 'ORD1', type_response: { qr_data: 'x' } });
     return Promise.reject(new Error(`URL inesperada: ${url}`));
   });
