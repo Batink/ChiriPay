@@ -87,6 +87,15 @@ test("el chofer sin datos bancarios queda pendiente y sus boletos no se reservan
     assert.ok(!nomina.marcas.some((m) => m.ordenId === "S1"));
 });
 
+test("boletos de un chofer que ya no existe: pendientes con su motivo", async () => {
+    choferes = choferes.filter((c) => c._id !== LUIS);
+    const nomina = await liquidacion.calcular(CORTE);
+    const luis = nomina.pendientes.find((p) => p.choferId === LUIS);
+    assert.equal(luis.nombre, "Chofer eliminado");
+    assert.match(luis.motivo, /no existe/);
+    assert.ok(!nomina.marcas.some((m) => m.ordenId === "L1"));
+});
+
 test("los boletos ya liquidados no se vuelven a pagar", async () => {
     marcas = [{ ordenId: "A1", tipo: "pago", choferId: ANA, monto: 200 }];
     const nomina = await liquidacion.calcular(CORTE);

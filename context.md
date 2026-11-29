@@ -35,10 +35,12 @@ backend/
   scripts/crearClaveAdmin.js  genera la contraseña del panel para el .env (npm run crear-clave-admin)
   basedatos/conexion.js    conexión a Mongo (MONGO_URI o 127.0.0.1/TestMPChiripay)
   modelos/                 Bus, Chofer, Asignacion, Orden, OrdenActual, Pago, Reparto
-  controladores/           bus, chofer, asignacion, pago, reparto, boleto, tipoPasaje, webhook, sesion
-  rutas/                   bus, chofer, pago, reparto, boleto, tipoPasaje, sesion
+  controladores/           bus, chofer, asignacion, pago, reparto, boleto, tipoPasaje, webhook, sesion, liquidacion
+  rutas/                   bus, chofer, pago, reparto, boleto, tipoPasaje, sesion, liquidacion
   util/                    validar.js (validaciones), asignaciones.js, reparto.js,
                            tiposPasaje.js (tipos por defecto al arrancar),
+                           estadoOrdenes.js (último estado de cada orden: boletos y liquidaciones),
+                           bancos.js (bancos y tipos de cuenta de Chile),
                            firmaWebhook.js (firma de Mercado Pago),
                            sesionAdmin.js (contraseña, token de sesión y requiereAdmin)
   test/                    pruebas con node:test (npm test)
@@ -58,12 +60,14 @@ frontend/src/
 | Modelo (colección) | Para qué | Campos clave |
 |---|---|---|
 | `Bus` (`buses`) | Un bus = un POS de Mercado Pago | `patente` (única, 6 alfanuméricos), `nombre`, `external_id` (único), `mp_pos_id`, `choferId` (chofer vigente o null), `activo`, `fecha_baja` |
-| `Chofer` (`choferes`) | Conductor | `nombre`, `rut` (único, `12345678-5`), `correo`, `cuenta` (ID cuenta Mercado Pago, para transferirle), `activo`, `baja`, `fecha_baja` |
+| `Chofer` (`choferes`) | Conductor | `nombre`, `rut` (único, `12345678-5`), `correo`, `banco`, `tipo_cuenta`, `numero_cuenta` (dónde se le paga; obligatorios al registrar, los choferes antiguos los completan al editar), `cuenta` (ID de Mercado Pago, opcional), `activo`, `baja`, `fecha_baja` |
 | `Asignacion` (`asignaciones`) | Historial bus↔chofer | `busId`, `choferId`, `desde`, `hasta`, `vigente` (índice único parcial: una vigente por bus) |
 | `Orden` (`ordenes`) | Una por QR generado; **fija** bus, chofer, porcentaje, tipo, nombre y precio de esa venta | `externalReference` (único, `<PE/PA/TP>-<uuid>`), `busId`, `choferId`, `porcentaje_chofer`, `tipoPasajeId` (null en las anteriores a los tipos configurables), `titulo` y `monto` (texto, ej. `"1500"`: valores históricos) |
 | `TipoPasaje` (`tipos_pasaje`) | Tipos de pasaje que se venden (configuración global, igual para todos los buses) | `nombre` (único sin distinguir mayúsculas ni tildes, 2–40 caracteres), `precio` (pesos enteros, 1–50.000), `activo`, `orden` (posición en la pantalla del conductor), `codigo` (solo los por defecto: `PE`, `PA`) |
 | `OrdenActual` (`orden_actual`) | Última orden de cada bus, para su pantalla `/qr` | `busId` (único), `externalReference`, `qrData`, `titulo`, `monto` |
 | `Pago` (`pagos`) | Espejo de cada webhook de Mercado Pago (una fila por notificación) | campos de MP + `busId`, `choferId`, `porcentaje_chofer`, `monto_chofer`, `monto_empresa` (los pone el backend) |
+| `Liquidacion` (`liquidaciones`) | Nómina de pagos a choferes hasta una fecha de corte | `hasta`, `estado` (`generada` → `pagada` o `anulada`), `items` (por chofer: datos bancarios copiados, `boletos`, `monto_vendido`, `monto_ganado`, `ajustes`, `monto_a_pagar`), `pendientes` (choferes que no entran y por qué), `total`, `cantidad_boletos`, `fecha_pago` |
+| `BoletoLiquidado` (`boletos_liquidados`) | Qué boletos ya entraron en una nómina (impide pagar dos veces) | `ordenId` (data.id de MP), `tipo` (`pago` o `ajuste`), `liquidacionId`, `choferId`, `monto`; índice único `{ordenId, tipo}` |
 | `Reparto` (`reparto`) | Configuración de la división de ingresos (documento único) | `porcentajeChofer` (entero 0–100, por defecto 20) |
 
 **Tipos de pasaje:** se administran en el panel (Ajustes) y se guardan en `tipos_pasaje`. **No se borran**: se desactivan, porque las órdenes antiguas los referencian. Al arrancar, el backend crea "Pasaje Escolar" ($500, `PE`) y "Pasaje Adulto" ($1.500, `PA`) si faltan (ver *Inicialización de tipos de pasaje*).
@@ -78,6 +82,7 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 | Sesión | `POST /sesion {clave}` → `{token, expira}` (8 horas; 5 intentos fallidos por IP en 15 minutos → 429) · `GET /sesion` (confirma la sesión) |
 | Buses | `POST /buses` · `GET /buses` · `GET/PUT/DELETE /buses/:id` (DELETE = baja lógica; `PUT {activo:true}` reactiva) |
 | Vinculación | `PUT /buses/:id/chofer {choferId}` (reemplaza al anterior) · `DELETE /buses/:id/chofer` · `GET /buses/:id/asignaciones` |
+| Pagos a choferes | `POST /liquidaciones/vista-previa {hasta}` (calcula sin guardar) · `POST /liquidaciones {hasta}` (genera y reserva los boletos; 409 si otra los tomó a la vez) · `GET /liquidaciones` · `GET /liquidaciones/:id` · `PUT /liquidaciones/:id/pagada` · `DELETE /liquidaciones/:id` (anula; no si está pagada) · `GET /bancos`. Todo con sesión |
 | Choferes | `POST /choferes` · `GET /choferes` · `GET/PUT/DELETE /choferes/:id` (DELETE = baja lógica + desvincula sus buses; `PUT {baja:false}` reactiva) |
 | Reparto | `GET /reparto` · `PUT /reparto {porcentajeChofer}` |
 | Boletos (dashboard) | `GET /boletos?desde&hasta&busId&choferId` — una fila por orden cobrada, filtrada en el servidor, con su `tipoPasajeId` |
@@ -93,11 +98,15 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 3. **Pago:** Mercado Pago notifica el webhook → se verifica su firma (`x-signature` con `MP_WEBHOOK_SECRET`; si no es válida, 401 y no se guarda nada) → `registrarPago` busca la `Orden` por `external_reference` y estampa el bus, el chofer y el reparto (`monto_chofer` + `monto_empresa` = monto cobrado). Ignora cualquier bus/chofer/reparto que venga en el body.
 4. **Dashboard:** `GET /boletos` se queda con el último webhook de cada orden, solo las cobradas (`processed`), y aplica los filtros. Un reembolso posterior la excluye. Los pagos anteriores a la Fase 3B (cuando se empezó a guardar el bus en cada venta) quedan **sin atribuir** (sin bus ni chofer, todo el monto para la empresa). El tipo de cada boleto sale de su `Orden`; para las ventas anteriores a los tipos configurables se reconoce por el prefijo de la referencia (`PE`/`PA`). El panel muestra el **nombre actual** del tipo (el histórico queda en `Orden.titulo`).
 
+5. **Pagos a choferes:** el dueño elige una fecha de corte → vista previa por chofer: su parte (`monto_chofer`) de cada boleto cobrado hasta esa fecha que no esté en otra liquidación, menos lo que se le pagó por boletos que después se reembolsaron (ajuste) → genera la liquidación (se guardan las marcas en `boletos_liquidados`) y descarga el CSV → lo carga en su banco y paga allí → la marca como pagada. Un chofer sin datos bancarios o con saldo cero o negativo no entra: sus boletos quedan para la próxima. Anular (solo si no está pagada) libera sus boletos. **El dinero nunca se mueve desde ChiriPay.**
+
+**CSV de la nómina (plantilla genérica):** `RUT;Nombre;Banco;Tipo de cuenta;Número de cuenta;Monto;Correo;Glosa`, separado por `;`, con BOM UTF-8, monto en pesos enteros y celdas a salvo de fórmulas de Excel. No está atada a un banco: cuando se sepa el banco del dueño se arma su plantilla.
+
 ## Frontend: pantallas y diseño
 - **Sistema de diseño = el del panel** (`admin/styles/admin.css`): tipografía Bricolage Grotesque, neutros cálidos, amarillo de marca `#ffd60a`, tarjetas, botones, píldoras y tablas. Todo bajo `.cp-admin`; las pantallas públicas usan `cp-admin cp-public` y comparten los tokens.
 - **Tema:** claro/oscuro con `data-theme`, guardado en `localStorage` con la clave `cp-theme` (oscuro por defecto), compartido entre el panel y las pantallas públicas.
 - **QR:** siempre negro sobre blanco con zona de silencio, en cualquier tema.
-- **Panel:** Resumen, Boletos (filtros por fecha, bus y chofer; exportar CSV en el cliente) y Ajustes (tipos de pasaje, división de ingresos, choferes y buses). **Pide contraseña** (un solo administrador): sin sesión muestra la pantalla de inicio; el token se guarda en `localStorage` (`cp-sesion`) hasta que vence; si el backend responde 401 vuelve al inicio con aviso; botón "Cerrar sesión" en la cabecera.
+- **Panel:** Resumen, Boletos (filtros por fecha, bus y chofer; exportar CSV en el cliente) Pagos a choferes (nómina con fecha de corte, vista previa, CSV para el banco, marcar pagada o anular) y Ajustes (tipos de pasaje, división de ingresos, choferes con sus datos bancarios y buses). **Pide contraseña** (un solo administrador): sin sesión muestra la pantalla de inicio; el token se guarda en `localStorage` (`cp-sesion`) hasta que vence; si el backend responde 401 vuelve al inicio con aviso; botón "Cerrar sesión" en la cabecera.
 - **Conductor:** un botón por tipo de pasaje activo (nombre y precio), con estados de carga, lista vacía ("No hay tipos de pasaje configurados") y error con Reintentar.
 
 ## Reglas de Negocio y Seguridad
@@ -107,7 +116,7 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 | La división conductor/empresa suma 100 % y usa la configuración vigente | **Cumple.** Empresa = monto − parte del chofer; el porcentaje se fija al crear el QR, así que cambiarlo solo afecta ventas futuras |
 | Rechazar webhooks con firma inválida (401) sin alterar órdenes | **Cumple.** `/webhook` verifica `x-signature` (HMAC-SHA256 con `MP_WEBHOOK_SECRET`) y responde 401 sin guardar nada; sin la clave configurada rechaza todo. Ya no existe `/api/guardar-pago`. A un aviso válido se le responde 200 aunque falle el guardado (queda en la consola). No se revisa la antigüedad de `ts` |
 | Fallos de red: alertas claras y respaldo sin perder trazabilidad | **Parcial.** Hay mensajes de error en pantalla; no hay cola ni reintentos |
-| Datos personales de choferes (RUT, correo, cuenta MP) | Se almacenan en claro en Mongo; la API solo los entrega con sesión de administrador |
+| Datos personales de choferes (RUT, correo, cuentas bancaria y de MP) | Se almacenan en claro en Mongo; la API solo los entrega con sesión de administrador |
 
 **Reglas implementadas**
 - Baja lógica en buses y choferes (el historial se conserva; patente, `external_id` y RUT quedan reservados). Reactivar no devuelve las asignaciones.
@@ -135,13 +144,15 @@ Formato de respuesta del repo: `{ status: "éxito" | "error", mensaje, <clave> }
 - Pantallas del Conductor y del Pasajero con el diseño del panel, en tema claro y oscuro y en móvil.
 - Webhook de Mercado Pago con firma verificada.
 - Inicio de sesión del panel (un administrador) y rutas de administración protegidas.
+- Nómina de pagos a choferes: liquidaciones por fecha de corte, sin pagar dos veces un boleto, con descuento de reembolsos posteriores y CSV genérico para el banco.
 
 **Pendiente**
 - Identificar a cada dispositivo de bus (hoy sus rutas son públicas: cualquiera con la URL puede generar QR en un bus).
 - Resiliencia de red (reintentos/cola) y trazabilidad ante cortes.
 - Más pruebas automatizadas: hoy cubren tipos de pasaje, venta, boletos y sus pantallas; faltan buses, choferes y asignaciones.
 - Varios administradores o roles (hoy hay una sola contraseña).
-- Transferencias a los choferes (la cuenta de Mercado Pago ya se guarda; falta el proceso).
+- Plantilla de nómina específica para el banco del dueño (hoy el CSV es genérico, separado por ";").
+- Split de pagos con Mercado Pago (Split 1:1 con OAuth; analizado, no implementado).
 
 **Fuera de esta entrega:** lectura NFC (TNE/TAM), kiosco en Raspberry Pi, despliegue público.
 
@@ -216,6 +227,6 @@ La pantalla `/qr` pasa a "Pago recibido" y el boleto aparece en el panel con su 
 11. **Tipo MIME del ícono:** `index.html` declara `type="image/svg"`; el correcto es `image/svg+xml` (los navegadores habituales lo muestran igual).
 
 ## Pruebas
-- `backend`: `npm test` ejecuta `node --test` sobre `test/*.test.js` (sin dependencias nuevas): validaciones, API de tipos de pasaje, sesión y rutas protegidas, firma del webhook, inicialización, venta (Mercado Pago y modelos simulados; `node-fetch` se reemplaza en `require.cache`) y `/boletos`.
-- `frontend`: `CI=true npx react-scripts test --watchAll=false` ejecuta las pruebas de `SeleccionPasajeComponent`, `TarifasCard`, `AdminApp` (inicio y cierre de sesión), `services/api.js` y `services/sesion.js`. Jest 27 (react-scripts 5) **no resuelve `react-router-dom` 7** (campo `exports`): las pruebas lo simulan. Por eso `App.test.js` (el de ejemplo de CRA, desactualizado) falla al cargar.
+- `backend`: `npm test` ejecuta `node --test` sobre `test/*.test.js` (sin dependencias nuevas): validaciones, API de tipos de pasaje, sesión y rutas protegidas, firma del webhook, liquidaciones y datos bancarios del chofer, inicialización, venta (Mercado Pago y modelos simulados; `node-fetch` se reemplaza en `require.cache`) y `/boletos`.
+- `frontend`: `CI=true npx react-scripts test --watchAll=false` ejecuta las pruebas de `SeleccionPasajeComponent`, `TarifasCard`, `AdminApp` (inicio y cierre de sesión), la página de liquidaciones, el CSV de la nómina, el registro del chofer, `services/api.js` y `services/sesion.js`. Jest 27 (react-scripts 5) **no resuelve `react-router-dom` 7** (campo `exports`): las pruebas lo simulan. Por eso `App.test.js` (el de ejemplo de CRA, desactualizado) falla al cargar.
 - Pendiente: pruebas de integración con Mongo en memoria y de las demás pantallas.

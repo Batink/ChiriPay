@@ -24,6 +24,7 @@ const { BANCOS, TIPOS_CUENTA } = require("../util/bancos");
 
 const MOTIVOS = {
     sinBanco: "Faltan sus datos bancarios (banco, tipo y número de cuenta): complétalos en Ajustes → Choferes",
+    sinChofer: "El chofer de estos boletos no existe en la base de datos: revisa esos pagos antes de liquidarlos",
     sinSaldo: "Saldo cero o negativo (por reembolsos): se descuenta en la próxima liquidación"
 };
 
@@ -93,7 +94,7 @@ const calcular = async (hasta) => {
             continue;
         }
         if (!tieneDatosBancarios(chofer)) {
-            pendientes.push({ choferId, nombre, monto_a_pagar, motivo: MOTIVOS.sinBanco });
+            pendientes.push({ choferId, nombre, monto_a_pagar, motivo: chofer ? MOTIVOS.sinBanco : MOTIVOS.sinChofer });
             continue;
         }
 
