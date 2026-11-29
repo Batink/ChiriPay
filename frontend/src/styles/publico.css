@@ -21,10 +21,13 @@
 .cp-public .card .pub-nota + .pub-nota{margin-top:6px}
 .cp-public code{background:var(--s2);border-radius:6px;padding:1px 6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
 
-/* ---------- Dispositivo del bus: los dos botones de venta ---------- */
+/* ---------- Dispositivo del bus: un botón de venta por tipo de pasaje ---------- */
 .cp-public .pub-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
-.cp-public .pub-tile{display:flex;align-items:flex-end;min-height:120px;padding:18px 20px;border-radius:14px;
+.cp-public .pub-tile{display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:4px;min-height:120px;padding:18px 20px;border-radius:14px;
   font-size:clamp(20px,4.5vw,26px);font-weight:800;letter-spacing:-.01em;line-height:1.15;text-align:left}
+.cp-public .pub-tile-precio{font-size:clamp(16px,3.5vw,19px);font-weight:600;font-variant-numeric:tabular-nums}
+/* Cargando, sin tipos o con error: el mensaje y, si corresponde, su botón */
+.cp-public .pub-estado .btn{margin-top:12px}
 
 /* ---------- Pantalla del QR ---------- */
 .cp-public .pub-centro{text-align:center}

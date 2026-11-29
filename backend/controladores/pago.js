@@ -4,7 +4,8 @@ const Pago = require("../modelos/Pago");
 const OrdenActual = require("../modelos/OrdenActual");
 const Orden = require("../modelos/Orden");
 const Bus = require("../modelos/Bus");
-const { normalizarPatente } = require("../util/validar");
+const TipoPasaje = require("../modelos/TipoPasaje");
+const { normalizarPatente, validarIdTipoPasaje } = require("../util/validar");
 const { porcentajeVigente, calcularReparto } = require("../util/reparto");
  
 // Cada bus tiene su propio dispositivo y su propia pantalla de QR, así que
@@ -82,16 +83,29 @@ const resolverBus = async (valor) => {
     return { bus };
 };
 
-// Crea el QR de un pasaje en el bus indicado. Antes había una función por tipo
-// de pasaje con todo el código repetido y el POS fijo ("TRC001POS001") para
-// todas las órdenes: ahora se usa el POS del bus (su external_id) y se guarda
-// a qué bus y chofer pertenece la orden. La respuesta sigue siendo la de MP.
-const crearPasaje = ({ prefijo, titulo, descripcion, monto }) => async (req, res) => {
+// El tipo de pasaje a vender tiene que existir y estar activo. Devuelve null si
+// se puede vender, o { codigo, mensaje } con el error a responder.
+const revisarTipo = (tipo) => {
+    if (!tipo) {
+        return { codigo: 404, mensaje: "No existe ese tipo de pasaje" };
+    }
+    if (tipo.activo === false) {
+        return { codigo: 409, mensaje: "El tipo de pasaje está desactivado: recarga la pantalla para ver los disponibles" };
+    }
+    return null;
+};
+
+// Crea el QR de un pasaje en el bus indicado. Usa el POS del bus (su
+// external_id) y guarda a qué bus, chofer y tipo de pasaje pertenece la orden.
+// El nombre y el precio salen del tipo de pasaje guardado en la base, nunca de
+// lo que mande el dispositivo. La respuesta sigue siendo la de MP.
+const generarOrden = async (res, bus, tipo) => {
     try {
-        const { bus, codigo, mensaje } = await resolverBus(req.body && req.body.patente);
-        if (!bus) {
-            return res.status(codigo).json({ status: "error", mensaje });
-        }
+        // Valores históricos de esta venta: si después se edita el tipo, la orden no cambia
+        const prefijo = tipo.codigo || "TP";
+        const titulo = tipo.nombre;
+        const descripcion = tipo.nombre;
+        const monto = String(tipo.precio);
 
         const idempotencyKey = randomUUID();
  
@@ -109,6 +123,7 @@ const crearPasaje = ({ prefijo, titulo, descripcion, monto }) => async (req, res
             busId: bus._id,
             choferId: bus.choferId || null,
             porcentaje_chofer,
+            tipoPasajeId: tipo._id,
             titulo,
             monto
         });
@@ -172,8 +187,65 @@ const crearPasaje = ({ prefijo, titulo, descripcion, monto }) => async (req, res
     }
 };
  
-const pasajeEscolar = crearPasaje({ prefijo: "PE", titulo: "Pasaje Escolar", descripcion: "Pasaje escolar", monto: "500" });
-const pasajeAdulto = crearPasaje({ prefijo: "PA", titulo: "Pasaje Adulto", descripcion: "Pasaje adulto", monto: "1500" });
+// POST /pasaje { patente, tipoPasajeId }: vende el tipo de pasaje elegido en
+// la pantalla del conductor. Si el body trae un monto o precio, se ignora.
+// Si algo no cuadra (formato, bus o tipo) no se crea la orden ni se pide el QR.
+const venderPasaje = async (req, res) => {
+    const body = req.body || {};
+
+    try {
+        validarIdTipoPasaje(body.tipoPasajeId);
+    } catch (error) {
+        return res.status(400).json({ status: "error", mensaje: error.message });
+    }
+
+    try {
+        const { bus, codigo, mensaje } = await resolverBus(body.patente);
+        if (!bus) {
+            return res.status(codigo).json({ status: "error", mensaje });
+        }
+
+        const tipo = await TipoPasaje.findById(body.tipoPasajeId);
+        const error = revisarTipo(tipo);
+        if (error) {
+            return res.status(error.codigo).json({ status: "error", mensaje: error.mensaje });
+        }
+
+        return generarOrden(res, bus, tipo);
+
+    } catch (error) {
+        console.log(error);
+        return res.status(500).json({ mensaje: "Error al llamar la API de MP" });
+    }
+};
+
+// Endpoints antiguos (POST /pasaje-escolar y /pasaje-adulto, body { patente }).
+// Se mantienen por compatibilidad: venden el tipo de pasaje por defecto con ese
+// código (util/tiposPasaje.js), con su nombre y precio actuales, y respetan si
+// el administrador lo desactivó.
+const venderPorCodigo = (codigoTipo) => async (req, res) => {
+    try {
+        const { bus, codigo, mensaje } = await resolverBus(req.body && req.body.patente);
+        if (!bus) {
+            return res.status(codigo).json({ status: "error", mensaje });
+        }
+
+        const tipo = await TipoPasaje.findOne({ codigo: codigoTipo });
+        const error = revisarTipo(tipo);
+        if (error) {
+            return res.status(error.codigo).json({ status: "error", mensaje: error.mensaje });
+        }
+
+        return generarOrden(res, bus, tipo);
+
+    } catch (error) {
+        console.log(error);
+        return res.status(500).json({ mensaje: "Error al llamar la API de MP" });
+    }
+};
+
+const pasajeEscolar = venderPorCodigo("PE");
+const pasajeAdulto = venderPorCodigo("PA");
  
 const guardarPago = async (req, res) => {
     try {
@@ -275,6 +347,7 @@ const obtenerOrdenActual = async (req, res) => {
  
 module.exports = {
     verMiPOS,
+    venderPasaje,
     pasajeEscolar,
     pasajeAdulto,
     guardarPago,

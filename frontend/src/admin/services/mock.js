@@ -13,9 +13,9 @@ let nextId = 100;
 const db = {
   driverPct: 20,
   types: [
-    { id: 1, name: 'Regular', price: 1500 },
-    { id: 2, name: 'Escolar', price: 500 },
-    { id: 3, name: 'Adulto Mayor', price: 1000 },
+    { id: 1, name: 'Pasaje Escolar', price: 500, active: true, order: 1 },
+    { id: 2, name: 'Pasaje Adulto', price: 1500, active: true, order: 2 },
+    { id: 3, name: 'Adulto Mayor', price: 1000, active: true, order: 3 },
   ],
   drivers: ['Juan Pérez', 'María Soto', 'Luis Rojas', 'Ana Vera', 'Pedro Díaz', 'Sofía Mella'].map(
     (name, i) => ({ id: i + 1, name, rut: '', email: '', account: '', active: i !== 4, removed: false })
@@ -84,13 +84,26 @@ export function getTickets({ from, to, driverId, busId }) {
 }
 
 /* ---------- Escrituras ---------- */
-/** PUT /tipos-pasaje: recibe la lista completa (los tipos nuevos llegan con id null) y devuelve la lista guardada. */
-export function saveTypes(types) {
-  db.types = types.map((t) => ({
-    id: t.id ?? nextId++,
-    name: t.name.trim(),
-    price: Number(t.price) || 0,
-  }));
+/** POST /tipos-pasaje: queda activo y al final. */
+export function createType({ name, price }) {
+  const type = { id: nextId++, name, price, active: true, order: Math.max(0, ...db.types.map((t) => t.order)) + 1 };
+  db.types.push(type);
+  return latency(structuredClone(type));
+}
+
+/** PUT /tipos-pasaje/:id: solo cambia los campos que vengan definidos. */
+export function updateType(id, { name, price, active }) {
+  const type = db.types.find((t) => t.id === id);
+  for (const [key, value] of Object.entries({ name, price, active })) if (value !== undefined) type[key] = value;
+  return latency(structuredClone(type));
+}
+
+/** PUT /tipos-pasaje/orden: recibe todos los IDs en el orden nuevo y devuelve la lista ordenada. */
+export function reorderTypes(ids) {
+  ids.forEach((id, i) => {
+    db.types.find((t) => t.id === id).order = i + 1;
+  });
+  db.types.sort((a, b) => a.order - b.order);
   return latency(structuredClone(db.types));
 }
 

@@ -88,6 +88,8 @@
 .cp-admin .fm{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .cp-admin .row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
 .cp-admin .row input[type=text]{flex:1;min-width:120px}
+/* Tipos de pasaje: ↑/↓ en los extremos y botones mientras se guarda */
+.cp-admin .tarifas .btn:disabled{opacity:.45;cursor:not-allowed}
 
 /* ---------- Aviso temporal ---------- */
 .cp-admin .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px}

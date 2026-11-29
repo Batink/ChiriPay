@@ -1,14 +1,14 @@
 /*
  * Capa de datos de ChiriPay Admin conectada al backend Express (puerto 3600, prefijo /api).
  *
- * El backend ya tiene boletos (GET /api/boletos, con filtros), choferes, buses (con su chofer asignado) y el reparto.
- * Lo único que todavía sale de mock.js son los tipos de pasaje (flag types). Cuando crees ese endpoint, pasa su flag a true.
+ * El backend ya tiene boletos (GET /api/boletos, con filtros), tipos de pasaje, choferes, buses (con su chofer
+ * asignado) y el reparto. mock.js queda para trabajar sin backend (flags LIVE en false).
  *
  * URL del backend: variable REACT_APP_API_URL (archivo .env en frontend/, reinicia `npm start` al cambiarla).
  * Si no existe, usa http://localhost:3600/api. Tu backend ya tiene cors() abierto, no hace falta proxy.
  *
  * Formas de datos que usa el panel (en inglés, internas):
- *   tipo     { id, name, price }
+ *   tipo     { id, name, price, active, order }
  *   chofer   { id, name, rut, email, account, active, removed }
  *   bus      { id, plate, name, externalId, driverId, active }
  *   boleto   { id, ts, busId, driverId, typeId, amount, driverAmount, companyAmount }
@@ -24,7 +24,7 @@ try {
 const API = (ENV || 'http://localhost:3600/api').replace(/\/$/, '');
 
 /** true = usa tu backend; false = usa mock.js. */
-const LIVE = { tickets: true, types: false, drivers: true, buses: true, split: true };
+const LIVE = { tickets: true, types: true, drivers: true, buses: true, split: true };
 
 /* ---------- Utilidades HTTP ---------- */
 async function http(method, path, body) {
@@ -54,10 +54,16 @@ const idOf = (doc) => doc.id ?? doc._id;
 
 /* ---------- Mappers: nombres del backend (español, Mongo) a los del panel ----------
  * Contrato que deben cumplir los endpoints nuevos:
- *   TipoPasaje { _id, nombre, precio }      Chofer { _id, nombre, rut, correo, cuenta, activo, baja }
+ *   TipoPasaje { _id, nombre, precio, activo, orden }      Chofer { _id, nombre, rut, correo, cuenta, activo, baja }
  *   Bus        { _id, patente, nombre, external_id, choferId, activo }      Reparto { porcentajeChofer }
  */
-const toType = (d) => ({ id: idOf(d), name: d.nombre, price: d.precio });
+export const toType = (d) => ({
+  id: idOf(d),
+  name: d.nombre,
+  price: d.precio,
+  active: d.activo !== false, // desactivado = no aparece en la pantalla del conductor
+  order: d.orden ?? 0,
+});
 const toDriver = (d) => ({
   id: idOf(d),
   name: d.nombre,
@@ -79,7 +85,7 @@ const toBus = (d) => ({
 /* ---------- Configuración ---------- */
 export async function getTypes() {
   if (!LIVE.types) return mock.getTypes();
-  return list(await http('GET', '/tipos-pasaje'), 'tipos').map(toType); //   GET /api/tipos-pasaje
+  return list(await http('GET', '/tipos-pasaje'), 'tipos').map(toType); //   GET /api/tipos-pasaje (incluye los desactivados)
 }
 export async function getDrivers() {
   if (!LIVE.drivers) return mock.getDrivers();
@@ -96,18 +102,15 @@ export async function getDriverPct() {
 
 /* ---------- Boletos (vienen de GET /api/boletos) ---------- */
 
-/* Tipo de pasaje según el prefijo de external_reference ("PE-<uuid>", "PA-<uuid>").
-   Los nombres deben coincidir con los de los tipos de pasaje (sin importar mayúsculas). */
-const TYPE_BY_PREFIX = { PE: 'escolar', PA: 'regular' };
-
 /* El backend entrega un boleto por orden cobrada, con su bus, su chofer y el reparto fijados al momento
-   de la venta (HU-12). Los pagos anteriores a esa versión llegan sin bus ni chofer: "sin atribuir". */
-const toTicket = (d, typeByName) => ({
+   de la venta (HU-12). Los pagos anteriores a esa versión llegan sin bus ni chofer: "sin atribuir".
+   El tipo de pasaje (tipoPasajeId) también lo resuelve el backend; null = no se sabe ("Otro"). */
+export const toTicket = (d) => ({
   id: d.id,
   ts: new Date(d.fecha).getTime(),
   busId: d.busId ?? null,
   driverId: d.choferId ?? null,
-  typeId: typeByName.get(TYPE_BY_PREFIX[String(d.referencia ?? '').split('-')[0].toUpperCase()])?.id ?? null,
+  typeId: d.tipoPasajeId ?? null,
   amount: d.monto,
   driverAmount: d.monto_chofer,
   companyAmount: d.monto_empresa,
@@ -124,17 +127,30 @@ export async function getTickets({ from, to, driverId, busId }) {
   if (Number.isFinite(to)) query.set('hasta', new Date(to).toISOString());
   if (driverId) query.set('choferId', driverId);
   if (busId) query.set('busId', busId);
-  const [data, types] = await Promise.all([http('GET', `/boletos?${query}`), getTypes()]);
-  const typeByName = new Map(types.map((t) => [t.name.toLowerCase(), t]));
-  return list(data, 'resultado').map((d) => toTicket(d, typeByName));
+  return list(await http('GET', `/boletos?${query}`), 'resultado').map(toTicket);
 }
 
 /* ---------- Escrituras ---------- */
-/** PUT /api/tipos-pasaje con la lista completa (tipos nuevos sin _id). Devuelve la lista guardada. */
-export async function saveTypes(types) {
-  if (!LIVE.types) return mock.saveTypes(types);
-  const body = types.map((t) => ({ _id: t.id ?? undefined, nombre: t.name.trim(), precio: Number(t.price) || 0 }));
-  return list(await http('PUT', '/tipos-pasaje', body), 'tipos').map(toType);
+/** POST /api/tipos-pasaje con { nombre, precio }: queda activo y al final de la lista. */
+export async function createType({ name, price }) {
+  if (!LIVE.types) return mock.createType({ name, price });
+  return toType(one(await http('POST', '/tipos-pasaje', { nombre: name, precio: price }), 'tipo'));
+}
+
+/** PUT /api/tipos-pasaje/:id con los campos a cambiar (name, price y/o active). No hay borrado: se desactiva. */
+export async function updateType(id, { name, price, active }) {
+  if (!LIVE.types) return mock.updateType(id, { name, price, active });
+  const body = {};
+  if (name !== undefined) body.nombre = name;
+  if (price !== undefined) body.precio = price;
+  if (active !== undefined) body.activo = active;
+  return toType(one(await http('PUT', `/tipos-pasaje/${id}`, body), 'tipo'));
+}
+
+/** PUT /api/tipos-pasaje/orden con { ids } (todos los tipos, en el orden nuevo). Devuelve la lista ordenada. */
+export async function reorderTypes(ids) {
+  if (!LIVE.types) return mock.reorderTypes(ids);
+  return list(await http('PUT', '/tipos-pasaje/orden', { ids }), 'tipos').map(toType);
 }
 
 /** PUT /api/reparto con { porcentajeChofer } (el resto va a la empresa). */
