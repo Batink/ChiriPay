@@ -4,7 +4,7 @@ const { Schema, model } = require("mongoose");
 // chofer pertenece la venta y con qué porcentaje se reparte, FIJADOS al momento
 // de crear el QR: si después se cambia el chofer del bus o el porcentaje, esta
 // venta no cambia. Cuando llega el webhook del pago (controladores/pago.js,
-// guardarPago) se busca esta orden por external_reference y esos datos se copian al Pago.
+// registrarPago) se busca esta orden por external_reference y esos datos se copian al Pago.
 const OrdenSchema = new Schema({
     externalReference: {
         type: String,

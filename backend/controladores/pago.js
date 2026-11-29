@@ -247,49 +247,37 @@ const venderPorCodigo = (codigoTipo) => async (req, res) => {
 const pasajeEscolar = venderPorCodigo("PE");
 const pasajeAdulto = venderPorCodigo("PA");
  
-const guardarPago = async (req, res) => {
-    try {
-        // El webhook solo trae datos de Mercado Pago: el bus, el chofer y el reparto
-        // los pone el backend a partir de la orden, no se aceptan desde el body.
-        const { busId, choferId, porcentaje_chofer, monto_chofer, monto_empresa, ...parametros } = req.body || {};
-        //validarCaduco(parametros);
- 
-        const pago = new Pago(parametros);
+// Guarda una notificación de Mercado Pago en "pagos". Solo la llama el webhook
+// (controladores/webhook.js) después de verificar su firma: ya no hay una ruta
+// pública para registrar pagos. Devuelve el pago guardado o lanza un error.
+const registrarPago = async (cuerpo) => {
+    // El webhook solo trae datos de Mercado Pago: el bus, el chofer y el reparto
+    // los pone el backend a partir de la orden, no se aceptan desde el body.
+    const { busId, choferId, porcentaje_chofer, monto_chofer, monto_empresa, ...parametros } = cuerpo || {};
 
-        const referencia = pago.data && pago.data.external_reference;
-        const orden = referencia ? await Orden.findOne({ externalReference: referencia }) : null;
+    const pago = new Pago(parametros);
 
-        if (orden) {
-            // El monto se lee igual que en el panel: lo cobrado, o el de la primera transacción
-            const transaccion = pago.data.transactions && pago.data.transactions.payments && pago.data.transactions.payments[0];
-            const monto = Number(
-                pago.data.total_paid_amount ?? (transaccion && (transaccion.paid_amount ?? transaccion.amount)) ?? 0
-            );
+    const referencia = pago.data && pago.data.external_reference;
+    const orden = referencia ? await Orden.findOne({ externalReference: referencia }) : null;
 
-            pago.busId = orden.busId;
-            pago.choferId = orden.choferId;
-            pago.porcentaje_chofer = orden.porcentaje_chofer;
-            Object.assign(pago, calcularReparto(monto, orden.porcentaje_chofer));
-        }
+    if (orden) {
+        // El monto se lee igual que en el panel: lo cobrado, o el de la primera transacción
+        const transaccion = pago.data.transactions && pago.data.transactions.payments && pago.data.transactions.payments[0];
+        const monto = Number(
+            pago.data.total_paid_amount ?? (transaccion && (transaccion.paid_amount ?? transaccion.amount)) ?? 0
+        );
 
-        const pagoGuardado = await pago.save();
- 
-        return res.status(200).json({
-            status: "éxito",
-            pago: pagoGuardado,
-            mensaje: "Pago registrado con éxito!! GRAAAAAAAAAAAAAAAAAAAAAAAAAAAH"
-        });
- 
-    } catch (error) {
-        return res.status(400).json({
-            status: "error",
-            mensaje: error.message
-        });
+        pago.busId = orden.busId;
+        pago.choferId = orden.choferId;
+        pago.porcentaje_chofer = orden.porcentaje_chofer;
+        Object.assign(pago, calcularReparto(monto, orden.porcentaje_chofer));
     }
-}
- 
+
+    return pago.save();
+};
+
 // Consulta el estado de un pago a partir del external_reference generado
-// al crear el pasaje. El webhook de MP (POST /webhook -> POST /api/guardar-pago)
+// al crear el pasaje. El webhook de MP (POST /webhook, ver controladores/webhook.js)
 // va guardando en la colección "pagos" cada actualización que llega, así que
 // acá buscamos la más reciente que tenga esa misma referencia.
 const consultarEstadoPago = async (req, res) => {
@@ -350,7 +338,7 @@ module.exports = {
     venderPasaje,
     pasajeEscolar,
     pasajeAdulto,
-    guardarPago,
+    registrarPago,
     listarPagos,
     consultarEstadoPago,
     obtenerOrdenActual

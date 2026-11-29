@@ -70,25 +70,13 @@ app.get("/", (req, res) => {
 });
 
 
-app.post('/webhook', async (req, res) => {
-    console.log("=== WEBHOOK RECIBIDO ===");
+// Notificaciones de Mercado Pago: solo con firma válida (ver controladores/webhook.js)
+const WebhookControlador = require("./controladores/webhook");
+app.post("/webhook", WebhookControlador.recibir);
 
-    try {
-        const respuesta = await fetch("http://localhost:3600/api/guardar-pago", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json"  // 👈 esto faltaba
-            },
-            body: JSON.stringify(req.body)
-        });
-        const data = await respuesta.json();
-        console.log("Respuesta:", data);
-    } catch (error) {
-        console.error("Error al guardar pago:", error.message);
-    }
-
-    res.sendStatus(200);  // siempre responde 200 a MercadoPago
-});
+if (!process.env.MP_WEBHOOK_SECRET) {
+    console.warn("⚠️  Falta MP_WEBHOOK_SECRET en el .env: todos los webhooks de Mercado Pago se van a rechazar (401) y los pagos no se registrarán.");
+}
 
 const rutas_pago = require("./rutas/pago");
 app.use("/api", rutas_pago);
