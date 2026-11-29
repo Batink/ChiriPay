@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import '../admin/styles/admin.css'; // tokens, tipografía y componentes que comparten el panel y estas pantallas
 import '../styles/publico.css';
 
@@ -12,6 +12,10 @@ const leerTema = () => {
         return 'dark';
     }
 };
+
+// Tema activo ('dark' o 'light') para lo que va dentro del marco, por ejemplo el video instructivo del QR.
+const TemaContexto = createContext('dark');
+export const useTemaPublico = () => useContext(TemaContexto);
 
 // Marco común de las pantallas públicas (dispositivo del bus y pantalla del QR): misma cabecera, mismo tema
 // y mismo aviso temporal que el panel de administración.
@@ -33,7 +37,7 @@ export const MarcoPublico = ({ subtitulo, patente, estrecho = false, aviso, chil
     };
 
     return (
-        <div className="cp-admin cp-public" data-theme={tema}>
+        <div className={`cp-admin cp-public${estrecho ? ' pub-alto-fijo' : ''}`} data-theme={tema}>
             <header className="top">
                 <div className="brand">
                     <b>ChiriPay</b>
@@ -46,7 +50,9 @@ export const MarcoPublico = ({ subtitulo, patente, estrecho = false, aviso, chil
                 </button>
             </header>
 
-            <main className={`pub-main${estrecho ? ' pub-qr' : ''}`}>{children}</main>
+            <TemaContexto.Provider value={tema}>
+                <main className={`pub-main${estrecho ? ' pub-qr' : ''}`}>{children}</main>
+            </TemaContexto.Provider>
 
             <div className="toast" role={aviso && aviso.tipo === 'error' ? 'alert' : 'status'} hidden={!(aviso && aviso.texto)}>
                 {aviso && aviso.texto}
