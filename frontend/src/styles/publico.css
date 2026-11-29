@@ -58,6 +58,15 @@
 .cp-public .pub-pago-ok-texto span{font-size:clamp(20px,4.5vw,24px);font-weight:700;font-variant-numeric:tabular-nums}
 @keyframes pub-pago-entra{from{opacity:0;transform:translateY(-24px) scale(.96)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.cp-public .pub-pago-ok{animation:none}}
+/* La pantalla del QR va en un monitor fijo (7", 720×1280): ocupa exactamente el alto de la pantalla, sin scroll.
+   Las tarjetas mantienen su tamaño y el video instructivo toma el espacio que sobra debajo. */
+.cp-public.pub-alto-fijo{height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.cp-public.pub-alto-fijo .top{flex-shrink:0}
+.cp-public.pub-alto-fijo main.pub-main{flex:1;min-height:0;width:100%;display:flex;flex-direction:column;padding-bottom:20px}
+.cp-public.pub-alto-fijo main.pub-main > *{flex-shrink:0}
+
+/* Video instructivo: ocupa el ancho de la columna y, si no cabe a lo alto, se achica sin cortarse (centrado) */
+.cp-public main.pub-main > .pub-video{display:block;width:100%;height:auto;min-height:0;flex-shrink:1;object-fit:contain;margin:0 auto;border-radius:14px}
 
 /* ---------- Aviso temporal ---------- */
 .cp-public .toast{width:max-content;max-width:calc(100% - 32px);text-align:center}
