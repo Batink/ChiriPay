@@ -23,7 +23,7 @@ const readTheme = () => {
 export function AdminProvider({ children, onLogout }) {
   const [theme, setTheme] = useState(readTheme);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [config, setConfig] = useState(null); // { types, drivers, buses, driverPct }
+  const [config, setConfig] = useState(null); // { types, drivers, buses, driverPct, banks, accountTypes }
   const [view, setView] = useState({ tickets: [], span: getSpan(DEFAULT_FILTERS), filters: DEFAULT_FILTERS });
   const [error, setError] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -44,10 +44,11 @@ export function AdminProvider({ children, onLogout }) {
     }
   }, [theme]);
 
-  // Configuración: tipos de pasaje, choferes, buses y reparto.
+  // Configuración: tipos de pasaje, choferes, buses, reparto y lista de bancos.
   useEffect(() => {
-    Promise.all([api.getTypes(), api.getDrivers(), api.getBuses(), api.getDriverPct()])
-      .then(([types, drivers, buses, driverPct]) => setConfig({ types, drivers, buses, driverPct }))
+    Promise.all([api.getTypes(), api.getDrivers(), api.getBuses(), api.getDriverPct(), api.getBanks()])
+      .then(([types, drivers, buses, driverPct, { banks, accountTypes }]) =>
+        setConfig({ types, drivers, buses, driverPct, banks, accountTypes }))
       .catch(() => setError(true));
   }, []);
 
@@ -73,6 +74,16 @@ export function AdminProvider({ children, onLogout }) {
     } catch (e) {
       // Si el backend explicó el problema (ej: patente duplicada) se muestra tal cual.
       notify(e.fromServer ? e.message : 'No se pudo guardar. Revisa tu conexión e intenta de nuevo.');
+      return null;
+    }
+  };
+
+  /** Una lectura con aviso si falla (sin aviso de éxito). Devuelve el valor o null. */
+  const read = async (fn, failMsg) => {
+    try {
+      return await fn();
+    } catch (e) {
+      notify(e.fromServer ? e.message : failMsg);
       return null;
     }
   };
@@ -216,6 +227,15 @@ export function AdminProvider({ children, onLogout }) {
         setConfig((c) => ({ ...c, buses: c.buses.map((b) => (b.id === busId ? bus : b)) }));
         return true;
       }, 'Chofer desasignado'),
+
+    // Liquidaciones (nómina de pagos a choferes). La lista la guarda la página; aquí solo las llamadas con aviso.
+    // Las lecturas devuelven null si fallan (ya avisaron), igual que las escrituras.
+    loadPayouts: () => read(() => api.getPayouts(), 'No se pudieron cargar las liquidaciones.'),
+    loadPayout: (id) => read(() => api.getPayout(id), 'No se pudo cargar la liquidación.'),
+    previewPayout: (to) => read(() => api.previewPayout(to), 'No se pudo calcular la liquidación.'),
+    createPayout: (to) => run(() => api.createPayout(to), 'Liquidación generada'),
+    markPayoutPaid: (id) => run(() => api.markPayoutPaid(id), 'Liquidación marcada como pagada'),
+    cancelPayout: (id) => run(() => api.cancelPayout(id), 'Liquidación anulada: sus boletos vuelven a quedar pendientes'),
 
     restoreBus: (id) =>
       run(async () => {

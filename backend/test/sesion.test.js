@@ -160,7 +160,7 @@ const rutasDe = (archivo) => require(`../rutas/${archivo}`).stack
         protegida: capa.route.stack.some((paso) => paso.handle === requiereAdmin)
     }));
 
-const todas = ["bus", "chofer", "reparto", "boleto", "tipoPasaje", "pago", "sesion"].flatMap(rutasDe);
+const todas = ["bus", "chofer", "reparto", "boleto", "tipoPasaje", "pago", "sesion", "liquidacion"].flatMap(rutasDe);
 
 const PUBLICAS = [
     "GET /pasajes", "POST /pasaje", "POST /pasaje-escolar", "POST /pasaje-adulto",
@@ -177,7 +177,9 @@ test("las rutas de administración piden sesión", () => {
     for (const ruta of [
         "GET /buses", "POST /buses", "DELETE /buses/:id", "PUT /buses/:id/chofer", "GET /choferes", "PUT /choferes/:id",
         "GET /reparto", "PUT /reparto", "GET /boletos", "GET /tipos-pasaje", "POST /tipos-pasaje",
-        "PUT /tipos-pasaje/orden", "PUT /tipos-pasaje/:id", "GET /pagos", "GET /ver-pos", "GET /sesion"
+        "PUT /tipos-pasaje/orden", "PUT /tipos-pasaje/:id", "GET /pagos", "GET /ver-pos", "GET /sesion",
+        "GET /bancos", "GET /liquidaciones", "POST /liquidaciones", "POST /liquidaciones/vista-previa",
+        "GET /liquidaciones/:id", "PUT /liquidaciones/:id/pagada", "DELETE /liquidaciones/:id"
     ]) {
         assert.ok(protegidas.includes(ruta), ruta);
     }

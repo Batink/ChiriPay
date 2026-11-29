@@ -12,9 +12,10 @@
  *
  * Formas de datos que usa el panel (en inglés, internas):
  *   tipo     { id, name, price, active, order }
- *   chofer   { id, name, rut, email, account, active, removed }
+ *   chofer   { id, name, rut, email, account, bank, accountType, accountNumber, active, removed }
  *   bus      { id, plate, name, externalId, driverId, active }
  *   boleto   { id, ts, busId, driverId, typeId, amount, driverAmount, companyAmount }
+ *   liquidación { id, to, status, total, tickets, createdAt, paidAt, items?, pending? } (ver toPayout)
  */
 import * as mock from './mock.js';
 import { leerToken, guardarSesion, sesionExpirada } from './sesion.js';
@@ -28,7 +29,7 @@ try {
 const API = (ENV || 'http://localhost:3600/api').replace(/\/$/, '');
 
 /** true = usa tu backend; false = usa mock.js. */
-const LIVE = { tickets: true, types: true, drivers: true, buses: true, split: true };
+const LIVE = { tickets: true, types: true, drivers: true, buses: true, split: true, payouts: true };
 
 /* ---------- Utilidades HTTP ---------- */
 async function http(method, path, body) {
@@ -65,7 +66,8 @@ const idOf = (doc) => doc.id ?? doc._id;
 
 /* ---------- Mappers: nombres del backend (español, Mongo) a los del panel ----------
  * Contrato que deben cumplir los endpoints nuevos:
- *   TipoPasaje { _id, nombre, precio, activo, orden }      Chofer { _id, nombre, rut, correo, cuenta, activo, baja }
+ *   TipoPasaje { _id, nombre, precio, activo, orden }
+ *   Chofer { _id, nombre, rut, correo, cuenta, banco, tipo_cuenta, numero_cuenta, activo, baja }
  *   Bus        { _id, patente, nombre, external_id, choferId, activo }      Reparto { porcentajeChofer }
  */
 export const toType = (d) => ({
@@ -80,7 +82,10 @@ const toDriver = (d) => ({
   name: d.nombre,
   rut: d.rut ?? '',
   email: d.correo ?? '',
-  account: d.cuenta ?? '', // ID de la cuenta de Mercado Pago, para transferirle al chofer
+  account: d.cuenta ?? '', // ID de la cuenta de Mercado Pago (opcional)
+  bank: d.banco ?? '', // clave de la lista de bancos (GET /api/bancos)
+  accountType: d.tipo_cuenta ?? '',
+  accountNumber: d.numero_cuenta ?? '',
   active: d.activo !== false,
   removed: d.baja === true, // baja lógica; un chofer dado de baja siempre sale inactivo
 });
@@ -113,6 +118,12 @@ export async function getDrivers() {
 export async function getBuses() {
   if (!LIVE.buses) return mock.getBuses();
   return list(await http('GET', '/buses'), 'resultado').map(toBus); //       GET /api/buses (incluye los dados de baja)
+}
+/** GET /api/bancos: { banks: { clave: nombre }, accountTypes: { clave: nombre } } para el registro del chofer y la nómina. */
+export async function getBanks() {
+  if (!LIVE.payouts) return mock.getBanks();
+  const data = await http('GET', '/bancos');
+  return { banks: data.bancos ?? {}, accountTypes: data.tipos_cuenta ?? {} };
 }
 export async function getDriverPct() {
   if (!LIVE.split) return mock.getDriverPct();
@@ -179,20 +190,25 @@ export async function saveDriverPct(pct) {
   return pct;
 }
 
-/** POST /api/choferes con { nombre, rut, correo, cuenta }: los cuatro son obligatorios. */
-export async function createDriver({ name, rut, email, account }) {
-  if (!LIVE.drivers) return mock.createDriver({ name, rut, email, account });
-  return toDriver(one(await http('POST', '/choferes', { nombre: name, rut, correo: email, cuenta: account }), 'chofer'));
+/** POST /api/choferes: nombre, RUT, correo y datos bancarios son obligatorios; la cuenta de Mercado Pago no. */
+export async function createDriver({ name, rut, email, account, bank, accountType, accountNumber }) {
+  if (!LIVE.drivers) return mock.createDriver({ name, rut, email, account, bank, accountType, accountNumber });
+  const body = { nombre: name, rut, correo: email, banco: bank, tipo_cuenta: accountType, numero_cuenta: accountNumber };
+  if (account) body.cuenta = account;
+  return toDriver(one(await http('POST', '/choferes', body), 'chofer'));
 }
 
-/** PUT /api/choferes/:id con los campos a cambiar (name, rut, email, account, active y/o removed:false para reactivar). */
-export async function updateDriver(id, { name, rut, email, account, active, removed }) {
-  if (!LIVE.drivers) return mock.updateDriver(id, { name, rut, email, account, active, removed });
+/** PUT /api/choferes/:id con los campos a cambiar (datos, banco, active y/o removed:false para reactivar). account '' borra la cuenta de MP. */
+export async function updateDriver(id, { name, rut, email, account, bank, accountType, accountNumber, active, removed }) {
+  if (!LIVE.drivers) return mock.updateDriver(id, { name, rut, email, account, bank, accountType, accountNumber, active, removed });
   const body = {};
   if (name !== undefined) body.nombre = name;
   if (rut !== undefined) body.rut = rut;
   if (email !== undefined) body.correo = email;
-  if (account !== undefined) body.cuenta = account;
+  if (account !== undefined) body.cuenta = account || null;
+  if (bank !== undefined) body.banco = bank;
+  if (accountType !== undefined) body.tipo_cuenta = accountType;
+  if (accountNumber !== undefined) body.numero_cuenta = accountNumber;
   if (active !== undefined) body.activo = active;
   if (removed !== undefined) body.baja = removed;
   return toDriver(one(await http('PUT', `/choferes/${id}`, body), 'chofer'));
@@ -248,4 +264,68 @@ export async function unassignDriver(busId) {
 export async function removeBus(id) {
   if (!LIVE.buses) return mock.removeBus(id);
   return toBus(one(await http('DELETE', `/buses/${id}`), 'bus'));
+}
+/* ---------- Liquidaciones (nómina de pagos a choferes) ---------- */
+const toPayoutItem = (d) => ({
+  driverId: d.choferId ? String(d.choferId) : null,
+  name: d.nombre ?? '',
+  rut: d.rut ?? '',
+  email: d.correo ?? '',
+  bank: d.banco ?? '',
+  accountType: d.tipo_cuenta ?? '',
+  accountNumber: d.numero_cuenta ?? '',
+  tickets: d.boletos ?? 0,
+  sold: d.monto_vendido ?? 0,
+  earned: d.monto_ganado ?? 0,
+  adjustments: d.ajustes ?? 0,
+  amount: d.monto_a_pagar ?? 0,
+});
+const toPending = (d) => ({
+  driverId: d.choferId ? String(d.choferId) : null,
+  name: d.nombre ?? '',
+  amount: d.monto_a_pagar ?? 0,
+  reason: d.motivo ?? '',
+});
+/** Liquidación del backend al formato del panel. items y pending solo vienen en el detalle y la vista previa. */
+export const toPayout = (d) => ({
+  id: d._id ? idOf(d) : null,
+  to: new Date(d.hasta).getTime(),
+  status: d.estado ?? 'vista previa', // generada | pagada | anulada
+  total: d.total ?? 0,
+  tickets: d.cantidad_boletos ?? 0,
+  createdAt: d.fecha ? new Date(d.fecha).getTime() : null,
+  paidAt: d.fecha_pago ? new Date(d.fecha_pago).getTime() : null,
+  items: Array.isArray(d.items) ? d.items.map(toPayoutItem) : undefined,
+  pending: Array.isArray(d.pendientes) ? d.pendientes.map(toPending) : undefined,
+});
+
+/** POST /api/liquidaciones/vista-previa con { hasta }: calcula sin guardar. */
+export async function previewPayout(to) {
+  if (!LIVE.payouts) return mock.previewPayout(to);
+  return toPayout((await http('POST', '/liquidaciones/vista-previa', { hasta: new Date(to).toISOString() })).vista_previa);
+}
+/** POST /api/liquidaciones con { hasta }: genera la nómina y reserva sus boletos. */
+export async function createPayout(to) {
+  if (!LIVE.payouts) return mock.createPayout(to);
+  return toPayout(one(await http('POST', '/liquidaciones', { hasta: new Date(to).toISOString() }), 'liquidacion'));
+}
+/** GET /api/liquidaciones: la más nueva primero, sin el detalle por chofer. */
+export async function getPayouts() {
+  if (!LIVE.payouts) return mock.getPayouts();
+  return list(await http('GET', '/liquidaciones'), 'liquidaciones').map(toPayout);
+}
+/** GET /api/liquidaciones/:id con el detalle por chofer (para exportar el CSV). */
+export async function getPayout(id) {
+  if (!LIVE.payouts) return mock.getPayout(id);
+  return toPayout(one(await http('GET', `/liquidaciones/${id}`), 'liquidacion'));
+}
+/** PUT /api/liquidaciones/:id/pagada: el dueño confirma que pagó en su banco (definitivo). */
+export async function markPayoutPaid(id) {
+  if (!LIVE.payouts) return mock.markPayoutPaid(id);
+  return toPayout(one(await http('PUT', `/liquidaciones/${id}/pagada`), 'liquidacion'));
+}
+/** DELETE /api/liquidaciones/:id: anula una liquidación no pagada; sus boletos vuelven a quedar pendientes. */
+export async function cancelPayout(id) {
+  if (!LIVE.payouts) return mock.cancelPayout(id);
+  return toPayout(one(await http('DELETE', `/liquidaciones/${id}`), 'liquidacion'));
 }

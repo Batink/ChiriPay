@@ -6,7 +6,8 @@ import Filters from './Filters';
 export default function Layout() {
   const { theme, toggleTheme, ready, error, toastMsg, logout } = useAdmin();
   const { pathname } = useLocation();
-  const showFilters = ready && !pathname.startsWith(`${ADMIN_BASE}/ajustes`);
+  // Los filtros de fecha, bus y chofer son del Resumen y de Boletos
+  const showFilters = ready && !pathname.startsWith(`${ADMIN_BASE}/ajustes`) && !pathname.startsWith(`${ADMIN_BASE}/liquidaciones`);
 
   return (
     <div className="cp-admin" data-theme={theme}>
@@ -18,6 +19,7 @@ export default function Layout() {
         <nav aria-label="Secciones">
           <NavLink to={ADMIN_BASE} end>Resumen</NavLink>
           <NavLink to={`${ADMIN_BASE}/boletos`}>Boletos</NavLink>
+          <NavLink to={`${ADMIN_BASE}/liquidaciones`}>Pagos a choferes</NavLink>
           <NavLink to={`${ADMIN_BASE}/ajustes`}>Ajustes</NavLink>
         </nav>
         <button className="btn o" onClick={toggleTheme}>

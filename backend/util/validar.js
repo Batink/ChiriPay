@@ -1,5 +1,6 @@
 const validator = require("validator");
 const { PRECIO_MINIMO, PRECIO_MAXIMO } = require("../modelos/TipoPasaje");
+const { BANCOS, TIPOS_CUENTA } = require("./bancos");
 
 // Acepta booleano o "true"/"false" (por si llega como form-urlencoded).
 // Devuelve null si el valor no es ninguno de los dos.
@@ -136,14 +137,17 @@ const normalizarRut = (valor) => {
 
 // Valida (y limpia) los datos de un chofer. Devuelve un objeto con los valores
 // ya normalizados, o lanza un Error con el detalle de lo que está mal.
-// Al registrarlo son obligatorios nombre, rut, correo y cuenta.
+// Al registrarlo son obligatorios nombre, rut, correo y los datos bancarios
+// (banco, tipo_cuenta y numero_cuenta). La cuenta de Mercado Pago es opcional.
 //
 //  - nombre: 2 a 80 caracteres: letras (con tildes), espacios, apóstrofes, puntos y guiones.
 //  - rut:    RUT chileno con dígito verificador válido. Se guarda como "12345678-5".
 //  - correo: correo válido, se guarda en minúsculas.
-//  - cuenta: ID de la cuenta de Mercado Pago del chofer (para transferirle su parte).
-//            Solo dígitos, de 5 a 20. Si tus cuentas usan otro formato, cambia solo
-//            la expresión regular de abajo.
+//  - cuenta: ID de la cuenta de Mercado Pago del chofer (opcional). Solo dígitos,
+//            de 5 a 20. Vacío o null la borra.
+//  - banco, tipo_cuenta: claves de util/bancos.js (ej: "bancoestado", "vista").
+//  - numero_cuenta: número de la cuenta bancaria donde se le paga. Se quitan
+//            puntos, guiones y espacios y quedan solo dígitos, de 4 a 20.
 //
 //  - activo: solo al editar (parcial). Es la disponibilidad (Activo / Inactivo).
 //  - baja:   solo al editar (parcial) y solo con false: reactiva a un chofer dado
@@ -190,12 +194,43 @@ const validarChofer = (parametros = {}, { parcial = false } = {}) => {
         }
     }
 
-    if (!parcial || parametros.cuenta !== undefined) {
-        const cuenta = texto(parametros.cuenta).trim();
-        if (!/^\d{5,20}$/.test(cuenta)) {
+    // Cuenta de Mercado Pago: opcional
+    if (parametros.cuenta !== undefined) {
+        const cuenta = parametros.cuenta === null ? "" : texto(parametros.cuenta).trim();
+        if (cuenta === "") {
+            if (parcial) limpio.cuenta = null;
+        } else if (!/^\d{5,20}$/.test(cuenta)) {
             errores.push("La cuenta de Mercado Pago debe tener entre 5 y 20 dígitos");
         } else {
             limpio.cuenta = cuenta;
+        }
+    }
+
+    // Datos bancarios para la nómina de pagos: obligatorios al registrar
+    if (!parcial || parametros.banco !== undefined) {
+        const banco = texto(parametros.banco).trim();
+        if (!Object.prototype.hasOwnProperty.call(BANCOS, banco)) {
+            errores.push("Elige el banco del chofer de la lista");
+        } else {
+            limpio.banco = banco;
+        }
+    }
+
+    if (!parcial || parametros.tipo_cuenta !== undefined) {
+        const tipo = texto(parametros.tipo_cuenta).trim();
+        if (!Object.prototype.hasOwnProperty.call(TIPOS_CUENTA, tipo)) {
+            errores.push("El tipo de cuenta debe ser corriente, vista o ahorro");
+        } else {
+            limpio.tipo_cuenta = tipo;
+        }
+    }
+
+    if (!parcial || parametros.numero_cuenta !== undefined) {
+        const numero = texto(parametros.numero_cuenta).replace(/[\s.-]/g, "");
+        if (!/^\d{4,20}$/.test(numero)) {
+            errores.push("El número de cuenta debe tener entre 4 y 20 dígitos (sin letras)");
+        } else {
+            limpio.numero_cuenta = numero;
         }
     }
 
@@ -217,7 +252,7 @@ const validarChofer = (parametros = {}, { parcial = false } = {}) => {
     }
 
     if (parcial && errores.length === 0 && Object.keys(limpio).length === 0) {
-        errores.push("No se envió ningún campo para actualizar (nombre, rut, correo, cuenta, activo o baja)");
+        errores.push("No se envió ningún campo para actualizar (nombre, rut, correo, cuenta, banco, tipo_cuenta, numero_cuenta, activo o baja)");
     }
 
     if (errores.length > 0) {
@@ -393,7 +428,37 @@ const validarOrdenTipos = (parametros = {}) => {
     return { ids };
 }
 
+// ---------------------------------------------------------------------------
+// LIQUIDACIONES (nómina de pagos a choferes)
+// ---------------------------------------------------------------------------
+
+// Cuerpo de POST /liquidaciones (y su vista previa): { hasta } con la fecha de
+// corte, en ISO ("2026-11-30T23:59:59.999-03:00") o milisegundos. No puede
+// ser futura: se liquida lo que ya se cobró.
+const validarLiquidacion = (parametros = {}, ahora = Date.now()) => {
+    const valor = parametros.hasta;
+    const texto = typeof valor === "string" ? valor.trim() : (typeof valor === "number" ? String(valor) : "");
+    const ms = /^\d{12,}$/.test(texto) ? Number(texto) : Date.parse(texto);
+
+    if (!texto || Number.isNaN(ms)) {
+        throw new Error("hasta debe ser una fecha válida (formato ISO o milisegundos)");
+    }
+    // Margen de un día por las zonas horarias (el panel manda el fin del día elegido)
+    if (ms > ahora + 24 * 60 * 60 * 1000) {
+        throw new Error("La fecha de corte no puede ser futura");
+    }
+    return { hasta: ms };
+}
+
+const validarIdLiquidacion = (id) => {
+    if (!validator.isMongoId(String(id ?? ""))) {
+        throw new Error("El ID de la liquidación tiene un formato incorrecto");
+    }
+}
+
 module.exports = {
+    validarLiquidacion,
+    validarIdLiquidacion,
     validarTipoPasaje,
     validarIdTipoPasaje,
     validarOrdenTipos,
