@@ -1,4 +1,5 @@
 const validator = require("validator");
+const { PRECIO_MINIMO, PRECIO_MAXIMO } = require("../modelos/TipoPasaje");
 
 // Acepta booleano o "true"/"false" (por si llega como form-urlencoded).
 // Devuelve null si el valor no es ninguno de los dos.
@@ -295,7 +296,107 @@ const validarAsignacion = (parametros = {}) => {
     return { choferId };
 }
 
+// ---------------------------------------------------------------------------
+// TIPOS DE PASAJE
+// ---------------------------------------------------------------------------
+
+// Entero en el rango, aceptando número o texto numérico ("1500"); si no, null.
+const aEntero = (valor, min, max) => {
+    const numero = typeof valor === "string" && valor.trim() !== "" ? Number(valor.trim()) : valor;
+    if (typeof numero !== "number" || !Number.isInteger(numero) || numero < min || numero > max) return null;
+    return numero;
+};
+
+// Valida (y limpia) los datos de un tipo de pasaje. Devuelve un objeto con los
+// valores ya normalizados, o lanza un Error con el detalle de lo que está mal.
+//
+//  - nombre: 2 a 40 caracteres: letras (con tildes), números, espacios, puntos,
+//            guiones y paréntesis. Se quitan los espacios repetidos.
+//  - precio: pesos chilenos, entero entre PRECIO_MINIMO y PRECIO_MAXIMO
+//            (modelos/TipoPasaje.js). Acepta número o texto ("1500").
+//  - activo: solo al editar (parcial). false lo saca de la pantalla del conductor.
+//
+// El orden se cambia con su propio endpoint (PUT /tipos-pasaje/orden) y el
+// código no se edita: si vienen en el body se rechazan, para no ignorarlos sin avisar.
+// Con { parcial: true } (para editar) solo se validan los campos que vengan en
+// el body, pero tiene que venir al menos uno.
+const validarTipoPasaje = (parametros = {}, { parcial = false } = {}) => {
+
+    const errores = [];
+    const limpio = {};
+
+    if (!parcial || parametros.nombre !== undefined) {
+        const nombre = (typeof parametros.nombre === "string" ? parametros.nombre : "").trim().replace(/\s+/g, " ");
+        if (!validator.isLength(nombre, { min: 2, max: 40 }) ||
+            !/^[\p{L}\p{M}\d][\p{L}\p{M}\d .()-]*$/u.test(nombre)) {
+            errores.push("El nombre debe tener entre 2 y 40 caracteres: letras, números, espacios, puntos, guiones y paréntesis");
+        } else {
+            limpio.nombre = nombre;
+        }
+    }
+
+    if (!parcial || parametros.precio !== undefined) {
+        const precio = aEntero(parametros.precio, PRECIO_MINIMO, PRECIO_MAXIMO);
+        if (precio === null) {
+            errores.push(`El precio debe ser un número entero de pesos entre ${PRECIO_MINIMO} y ${PRECIO_MAXIMO}`);
+        } else {
+            limpio.precio = precio;
+        }
+    }
+
+    if (parcial && parametros.activo !== undefined) {
+        const activo = aBooleano(parametros.activo);
+        if (activo === null) {
+            errores.push("activo debe ser true o false");
+        } else {
+            limpio.activo = activo;
+        }
+    }
+
+    if (parametros.orden !== undefined) {
+        errores.push("El orden se cambia con PUT /tipos-pasaje/orden");
+    }
+    if (parametros.codigo !== undefined) {
+        errores.push("El código de un tipo de pasaje no se puede modificar");
+    }
+
+    if (parcial && errores.length === 0 && Object.keys(limpio).length === 0) {
+        errores.push("No se envió ningún campo para actualizar (nombre, precio o activo)");
+    }
+
+    if (errores.length > 0) {
+        throw new Error(errores.join(". "));
+    }
+
+    return limpio;
+}
+
+const validarIdTipoPasaje = (id) => {
+    if (!validator.isMongoId(String(id ?? ""))) {
+        throw new Error("El ID del tipo de pasaje tiene un formato incorrecto");
+    }
+}
+
+// Cuerpo de PUT /tipos-pasaje/orden: { ids: [...] } con los IDs en el orden
+// nuevo, sin repetidos. Que estén TODOS los tipos lo revisa el controlador.
+const validarOrdenTipos = (parametros = {}) => {
+    const ids = parametros.ids;
+    if (!Array.isArray(ids) || ids.length === 0) {
+        throw new Error("ids debe ser la lista de los IDs de los tipos de pasaje, en el orden nuevo");
+    }
+    if (!ids.every((id) => typeof id === "string" && validator.isMongoId(id))) {
+        throw new Error("Todos los ids deben ser IDs válidos de tipos de pasaje");
+    }
+    if (new Set(ids).size !== ids.length) {
+        throw new Error("La lista de ids tiene tipos de pasaje repetidos");
+    }
+    return { ids };
+}
+
 module.exports = {
+    validarTipoPasaje,
+    validarIdTipoPasaje,
+    validarOrdenTipos,
     validarBus,
     validarIdBus,
     normalizarPatente,

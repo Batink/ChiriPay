@@ -7,6 +7,8 @@ require("dotenv").config();
 // También importamos el modulo del servidor express y el cors para llamadas
 // http de origenes cruzados o diferentes.
 const { conexion } = require("./basedatos/conexion");
+const { inicializarTiposPasaje } = require("./util/tiposPasaje");
+const mongoose = require("mongoose");
 const express = require("express");
 const cors = require("cors");
 
@@ -19,8 +21,13 @@ const cors = require("cors");
 // Inicializar app
 console.log("App de node arrancada");
 
-// Conectar a la base de datos
-conexion();
+// Conectar a la base de datos y crear los tipos de pasaje por defecto que
+// falten (no toca los que ya existen: ver util/tiposPasaje.js)
+conexion().then(() => {
+    if (mongoose.connection.readyState === 1) {
+        return inicializarTiposPasaje();
+    }
+});
 
 // Crear servidor Node
 const app = express();
@@ -97,6 +104,9 @@ app.use("/api", rutas_reparto);
 
 const rutas_boleto = require("./rutas/boleto");
 app.use("/api", rutas_boleto);
+
+const rutas_tipo_pasaje = require("./rutas/tipoPasaje");
+app.use("/api", rutas_tipo_pasaje);
 
 // Crear servidor y escuchar peticiones http
 app.listen(puerto, () => {
