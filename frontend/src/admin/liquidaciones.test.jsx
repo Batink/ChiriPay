@@ -139,6 +139,17 @@ test('si no confirma, no marca como pagada', async () => {
 // Registro del chofer
 // ---------------------------------------------------------------------------
 
+test('los menús de banco y tipo de cuenta muestran la lista del backend', () => {
+  useAdmin.mockReturnValue({
+    config: { banks: BANKS, accountTypes: TYPES, drivers: [] },
+    addDriver: jest.fn(), editDriver: jest.fn(), toggleDriver: jest.fn(), removeDriver: jest.fn(), restoreDriver: jest.fn(),
+  });
+  render(<ChoferesCard />);
+  const opciones = (label) => [...screen.getByLabelText(label).options].map((o) => o.textContent);
+  expect(opciones('Banco del chofer')).toEqual(['Banco…', 'BancoEstado', 'Banco Santander']);
+  expect(opciones('Tipo de cuenta del chofer')).toEqual(['Tipo de cuenta…', 'Cuenta vista / Cuenta RUT', 'Cuenta corriente']);
+});
+
 test('el registro del chofer pide banco, tipo y número de cuenta; avisa si faltan', async () => {
   const addDriver = jest.fn(async () => true);
   useAdmin.mockReturnValue({
@@ -161,9 +172,11 @@ test('el registro del chofer pide banco, tipo y número de cuenta; avisa si falt
   fireEvent.click(screen.getByRole('button', { name: 'Registrar chofer' }));
 
   await waitFor(() => expect(addDriver).toHaveBeenCalledWith({
-    name: 'Ana Pérez', rut: '12.345.678-5', email: 'ana@correo.cl', account: '',
+    name: 'Ana Pérez', rut: '12.345.678-5', email: 'ana@correo.cl',
     bank: 'santander', accountType: 'corriente', accountNumber: '0012-345',
   }));
   expect(screen.getByLabelText('Banco del chofer')).toBeRequired();
-  expect(screen.getByLabelText('ID de la cuenta de Mercado Pago del chofer (opcional)')).not.toBeRequired();
+  // La cuenta de Mercado Pago ya no se pide (ni se manda: editar no la borra)
+  expect(screen.queryByLabelText(/Mercado Pago/)).not.toBeInTheDocument();
+  expect(addDriver.mock.calls[0][0]).not.toHaveProperty('account');
 });

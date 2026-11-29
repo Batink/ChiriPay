@@ -12,7 +12,8 @@ const statusOf = (d) => (d.removed ? 'De baja' : d.active ? 'Activo' : 'Inactivo
 // Sin banco, tipo y número de cuenta el chofer no puede entrar en la nómina de pagos.
 export const hasBankData = (d) => Boolean(d.bank && d.accountType && d.accountNumber);
 
-const EMPTY = { name: '', rut: '', email: '', account: '', bank: '', accountType: '', accountNumber: '' };
+// La cuenta de Mercado Pago ya no se pide aquí: a los choferes se les paga por banco (nómina).
+const EMPTY = { name: '', rut: '', email: '', bank: '', accountType: '', accountNumber: '' };
 
 export default function ChoferesCard() {
   const { config, addDriver, editDriver, toggleDriver, removeDriver, restoreDriver } = useAdmin();
@@ -33,7 +34,6 @@ export default function ChoferesCard() {
       name: driver.name,
       rut: formatRut(driver.rut),
       email: driver.email,
-      account: driver.account,
       bank: driver.bank,
       accountType: driver.accountType,
       accountNumber: driver.accountNumber,
@@ -46,7 +46,6 @@ export default function ChoferesCard() {
       name: form.name.trim(),
       rut: form.rut.trim(),
       email: form.email.trim(),
-      account: form.account.trim(),
       bank: form.bank,
       accountType: form.accountType,
       accountNumber: form.accountNumber.trim(),
@@ -96,17 +95,15 @@ export default function ChoferesCard() {
         <input type="email" placeholder="Correo" aria-label="Correo del chofer" required
           value={form.email} onChange={set('email')} />
         <select aria-label="Banco del chofer" required value={form.bank} onChange={set('bank')}>
-          <option value="">Banco…</option>
+          <option value="">{Object.keys(banks).length ? 'Banco…' : 'Sin lista de bancos: recarga la página'}</option>
           {Object.entries(banks).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <select aria-label="Tipo de cuenta del chofer" required value={form.accountType} onChange={set('accountType')}>
-          <option value="">Tipo de cuenta…</option>
+          <option value="">{Object.keys(accountTypes).length ? 'Tipo de cuenta…' : 'Sin lista: recarga la página'}</option>
           {Object.entries(accountTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select>
         <input type="text" inputMode="numeric" placeholder="N° de cuenta" aria-label="Número de cuenta bancaria del chofer"
           required maxLength={24} value={form.accountNumber} onChange={set('accountNumber')} />
-        <input type="text" inputMode="numeric" placeholder="ID cuenta Mercado Pago (opcional)" aria-label="ID de la cuenta de Mercado Pago del chofer (opcional)"
-          maxLength={20} value={form.account} onChange={set('account')} />
         <button className="btn" type="submit">{editingId ? 'Guardar cambios' : 'Registrar chofer'}</button>
         {editingId && <button className="btn o" type="button" onClick={reset}>Cancelar</button>}
       </form>
