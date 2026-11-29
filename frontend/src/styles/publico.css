@@ -46,6 +46,19 @@
 .cp-public .pub-estado-t{font-size:clamp(24px,6vw,32px);font-weight:800;letter-spacing:-.02em;line-height:1.15;margin-bottom:0;text-wrap:balance}
 .cp-public .pub-estado-t + .pub-nota{margin-top:8px}
 
+/* ---------- Aviso de pago recibido (dispositivo del bus) ----------
+   Grande, arriba y en el amarillo de marca: el conductor lo ve de reojo sin leer la tabla. Entra con un pequeño
+   rebote; quien prefiere menos movimiento lo ve aparecer sin animación. */
+.cp-public .pub-pago-capa{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:20;width:min(calc(100% - 32px),520px)}
+.cp-public .pub-pago-ok{width:100%;display:flex;align-items:center;gap:16px;padding:18px 22px;border:0;border-radius:16px;background:var(--y);color:var(--ink);
+  box-shadow:0 12px 32px rgba(0,0,0,.35);text-align:left;cursor:pointer;font:inherit;animation:pub-pago-entra .35s cubic-bezier(.2,1.4,.4,1)}
+.cp-public .pub-pago-ok-icono{flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:var(--y);font-size:32px;font-weight:800;line-height:1}
+.cp-public .pub-pago-ok-texto{display:flex;flex-direction:column;gap:2px}
+.cp-public .pub-pago-ok-texto b{font-size:clamp(22px,5vw,28px);font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.cp-public .pub-pago-ok-texto span{font-size:clamp(20px,4.5vw,24px);font-weight:700;font-variant-numeric:tabular-nums}
+@keyframes pub-pago-entra{from{opacity:0;transform:translateY(-24px) scale(.96)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.cp-public .pub-pago-ok{animation:none}}
+
 /* ---------- Aviso temporal ---------- */
 .cp-public .toast{width:max-content;max-width:calc(100% - 32px);text-align:center}
 

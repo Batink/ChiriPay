@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { TablaBoletosComponent } from './TablaBoletosComponent';
 import { MarcoPublico } from './MarcoPublico';
 import { money } from '../admin/utils';
+import { anunciarPagos, prepararAudio } from './avisoPago';
 
 const API = "http://localhost:3600/api";
 
@@ -64,6 +65,29 @@ export const SeleccionPasajeComponent = () => {
     };
 
     useEffect(() => () => clearTimeout(temporizador.current), []);
+
+    // Aviso grande de "Pago recibido" (además del sonido y la voz), para no tener que revisar la tabla.
+    // Se va solo a los 6 segundos o al tocarlo.
+    const [pagoRecibido, setPagoRecibido] = useState(null);
+    const temporizadorPago = useRef(null);
+    useEffect(() => () => clearTimeout(temporizadorPago.current), []);
+
+    const alRecibirPagos = useCallback((pagos) => {
+        anunciarPagos(pagos);
+        clearTimeout(temporizadorPago.current);
+        setPagoRecibido({ cantidad: pagos.length, total: pagos.reduce((suma, p) => suma + p.monto, 0), clave: pagos[0].id });
+        temporizadorPago.current = setTimeout(() => setPagoRecibido(null), 6000);
+    }, []);
+
+    // El navegador solo deja sonar audio después de que se toca la página: el primer toque lo prepara.
+    useEffect(() => {
+        window.addEventListener('pointerdown', prepararAudio);
+        window.addEventListener('keydown', prepararAudio);
+        return () => {
+            window.removeEventListener('pointerdown', prepararAudio);
+            window.removeEventListener('keydown', prepararAudio);
+        };
+    }, []);
 
     const cargarTipos = useCallback(async () => {
         setErrorTipos(false);
@@ -145,6 +169,20 @@ export const SeleccionPasajeComponent = () => {
 
     return (
         <MarcoPublico subtitulo="Dispositivo del bus" patente={patente} aviso={aviso}>
+            {/* La región existe siempre, para que los lectores de pantalla anuncien el aviso apenas aparece */}
+            <div className="pub-pago-capa" role="alert">
+                {pagoRecibido && (
+                    <button key={pagoRecibido.clave} type="button" className="pub-pago-ok"
+                        onClick={() => setPagoRecibido(null)} title="Tocar para cerrar">
+                        <span className="pub-pago-ok-icono" aria-hidden="true">✓</span>
+                        <span className="pub-pago-ok-texto">
+                            <b>{pagoRecibido.cantidad === 1 ? "Pago recibido" : `${pagoRecibido.cantidad} pagos recibidos`}</b>
+                            <span>{money(pagoRecibido.total)}</span>
+                        </span>
+                    </button>
+                )}
+            </div>
+
             <section className="card">
                 <div className="hd">
                     <h1 className="pub-h1">Generar pasaje</h1>
@@ -153,7 +191,7 @@ export const SeleccionPasajeComponent = () => {
                 {contenido}
             </section>
 
-            <TablaBoletosComponent patente={patente} />
+            <TablaBoletosComponent patente={patente} onPagosNuevos={alRecibirPagos} />
         </MarcoPublico>
     );
 };
