@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import QRCode from 'react-qr-code';
-import { MarcoPublico } from './MarcoPublico';
+import { MarcoPublico, useTemaPublico } from './MarcoPublico';
 import { money } from '../admin/utils';
 
 const INTERVALO_POLLING_MS = 2500;
@@ -47,6 +47,18 @@ const IconoCruz = () => (
         <path d="M6 6l12 12M18 6L6 18" />
     </svg>
 );
+
+// Video que enseña a pagar con el QR, bajo la tarjeta del código. Va sin sonido ni controles y en loop:
+// muted y playsInline son los que dejan que el navegador lo reproduzca solo. Hay una versión por tema;
+// la key hace que, al cambiar de tema, React monte un video nuevo y cargue el otro archivo desde el inicio.
+const VideoInstructivo = () => {
+    const tema = useTemaPublico();
+    const archivo = tema === 'light' ? 'instructivo-claro.mp4' : 'instructivo-oscuro.mp4';
+    return (
+        <video key={archivo} className="pub-video" src={`${process.env.PUBLIC_URL}/${archivo}`}
+            autoPlay muted loop playsInline preload="auto" aria-hidden="true" />
+    );
+};
 
 export const QRComponent = () => {
 
@@ -152,6 +164,8 @@ export const QRComponent = () => {
                     </section>
                 )}
             </div>
+
+            {!pagado && !expirado && <VideoInstructivo />}
         </MarcoPublico>
     );
 };
