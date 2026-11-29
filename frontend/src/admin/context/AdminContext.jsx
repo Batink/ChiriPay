@@ -20,7 +20,7 @@ const readTheme = () => {
   }
 };
 
-export function AdminProvider({ children }) {
+export function AdminProvider({ children, onLogout }) {
   const [theme, setTheme] = useState(readTheme);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [config, setConfig] = useState(null); // { types, drivers, buses, driverPct }
@@ -88,6 +88,7 @@ export function AdminProvider({ children }) {
     error,
     toastMsg,
     notify,
+    logout: onLogout, // cierra la sesión del panel (AdminApp vuelve al inicio de sesión)
 
     // Tipos de pasaje: config.types viene en el orden de la pantalla del conductor (incluye los desactivados).
     addType: (payload) =>

@@ -41,7 +41,7 @@
 .cp-admin .btn{display:inline-block;background:var(--y);color:var(--ink);border:0;border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer;text-decoration:none}
 .cp-admin .btn.o{background:none;border:1px solid var(--ln);color:var(--tx)}
 .cp-admin .seg{display:inline-flex;background:var(--s2);border-radius:99px;padding:3px}
-.cp-admin select, .cp-admin input[type=date], .cp-admin input[type=text], .cp-admin input[type=number], .cp-admin input[type=email]{background:var(--s);border:1px solid var(--ln);border-radius:10px;padding:7px 10px}
+.cp-admin select, .cp-admin input[type=date], .cp-admin input[type=text], .cp-admin input[type=number], .cp-admin input[type=email], .cp-admin input[type=password]{background:var(--s);border:1px solid var(--ln);border-radius:10px;padding:7px 10px}
 .cp-admin .amount{width:110px}
 .cp-admin .slider{width:100%;accent-color:var(--y)}
 
@@ -90,6 +90,15 @@
 .cp-admin .row input[type=text]{flex:1;min-width:120px}
 /* Tipos de pasaje: ↑/↓ en los extremos y botones mientras se guarda */
 .cp-admin .tarifas .btn:disabled{opacity:.45;cursor:not-allowed}
+
+/* ---------- Inicio de sesión ---------- */
+.cp-admin .login{width:min(100%,380px);margin:12vh auto 0;text-align:left}
+.cp-admin .login .brand{margin-bottom:16px}
+.cp-admin .login form{display:grid;gap:10px}
+.cp-admin .login label{font-weight:600}
+.cp-admin .login .btn{justify-self:start}
+.cp-admin .login .btn:disabled{opacity:.6;cursor:progress}
+.cp-admin .login .login-error{color:var(--tx);background:var(--s2);border-radius:10px;padding:8px 10px;font-size:13.5px}
 
 /* ---------- Aviso temporal ---------- */
 .cp-admin .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:10px 16px;border-radius:10px}
