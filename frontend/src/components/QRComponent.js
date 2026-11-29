@@ -48,7 +48,8 @@ const IconoCruz = () => (
     </svg>
 );
 
-// Video que enseña a pagar con el QR, bajo la tarjeta del código. Va sin sonido ni controles y en loop:
+// Video que enseña a pagar con el QR, bajo la tarjeta del código. Se ve siempre (esperando pasaje, esperando
+// pago, pagado o expirado), para que los que vienen atrás en la fila estén listos cuando aparezca su QR. Va sin sonido ni controles y en loop:
 // muted y playsInline son los que dejan que el navegador lo reproduzca solo. Hay una versión por tema;
 // la key hace que, al cambiar de tema, React monte un video nuevo y cargue el otro archivo desde el inicio.
 const VideoInstructivo = () => {
@@ -124,6 +125,7 @@ export const QRComponent = () => {
                     {aviso && <p className="pub-nota">{aviso}</p>}
                     <p className="pub-nota">En cuanto se genere un pasaje en este bus, el QR va a aparecer acá solo.</p>
                 </section>
+                <VideoInstructivo />
             </MarcoPublico>
         );
     }
@@ -165,7 +167,7 @@ export const QRComponent = () => {
                 )}
             </div>
 
-            {!pagado && !expirado && <VideoInstructivo />}
+            <VideoInstructivo />
         </MarcoPublico>
     );
 };
