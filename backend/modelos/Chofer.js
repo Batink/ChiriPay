@@ -24,17 +24,39 @@ const ChoferSchema = new Schema({
         lowercase: true,
         trim: true
     },
-    // ID de la cuenta de Mercado Pago del chofer, para transferirle su parte
-    // de las ganancias. Se guarda como texto para no perder ceros ni precisión.
+    // ID de la cuenta de Mercado Pago del chofer (opcional). Antes era
+    // obligatorio; ahora su parte se le paga por transferencia bancaria
+    // (nómina), así que queda como dato de contacto / para un split futuro.
+    // Texto, para no perder ceros ni precisión.
     cuenta: {
         type: String,
-        required: true,
-        trim: true
+        trim: true,
+        default: null
     },
     // Disponibilidad (Activo / Inactivo). Es independiente de la baja.
     activo: {
         type: Boolean,
         default: true
+    },
+    // Cuenta bancaria donde se le paga su parte (nómina de pagos, ver
+    // controladores/liquidacion.js). Obligatoria al registrar un chofer nuevo;
+    // los choferes registrados antes no la tienen hasta que se edite.
+    // banco y tipo_cuenta son claves de util/bancos.js.
+    banco: {
+        type: String,
+        trim: true,
+        default: null
+    },
+    tipo_cuenta: {
+        type: String,
+        trim: true,
+        default: null
+    },
+    // Solo dígitos (se quitan puntos, guiones y espacios). Texto, para no perder ceros.
+    numero_cuenta: {
+        type: String,
+        trim: true,
+        default: null
     },
     // Baja lógica: el chofer deja de usarse pero su historial se conserva y el
     // RUT queda reservado. Al darlo de baja también queda activo:false.

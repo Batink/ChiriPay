@@ -3,8 +3,10 @@ const Bus = require("../modelos/Bus");
 const { validarChofer, validarIdChofer } = require("../util/validar");
 const { cerrarDeChofer } = require("../util/asignaciones");
 
-// CRUD de choferes. Todo vive en Mongo (no hay integración con Mercado Pago:
-// la cuenta del chofer solo se guarda para transferirle en el futuro).
+// CRUD de choferes. Todo vive en Mongo (no hay integración con Mercado Pago).
+// Su parte de las ventas se le paga por transferencia bancaria con la nómina
+// de pagos (controladores/liquidacion.js), con los datos banco, tipo_cuenta y
+// numero_cuenta. La cuenta de Mercado Pago es opcional.
 //   borrar -> baja lógica: el chofer queda con baja:true y se DESVINCULA de
 //             todos sus buses. El historial se conserva y el RUT queda reservado.
 // Para reactivar a un chofer dado de baja: PUT /choferes/:id con { baja: false }.
